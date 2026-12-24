@@ -33,6 +33,25 @@ Entries 10:00-13:30 ET, at least 90 minutes before the close, none around a Fed 
 
 All limits live in `src/config.ts`. Defaults: 1 contract, $1,000 max loss per idea, $2,000 worst case per day, 2 open, 3 per day. Most SPX condors exceed $1,000 and are skipped until you raise it. The thresholds are starting points, not backtested values.
 
+## Backtest
+
+Compares three ideas on real SPXW bid/ask quotes, plus a control, before anything changes in the live bot.
+
+| Strategy | Rules |
+|---|---|
+| Opening range spread | First 5m close outside the 9:30-10:30 range, before noon. Sell a 15-wide spread at the far side of the range, hold to expiration |
+| Condor, rich days only | 10:30, 0.25/0.10 delta, only if the straddle is 10%+ above the average 10:30-to-close move of the last 20 days. Half credit target, 2x stop, out by 15:00 |
+| Condor, every day | The control: same condor, no filter |
+| Trend buyer | Same breakout. Buy an at-the-money debit spread one expected move wide. Out if price returns to mid-range, or at 15:30 |
+
+    npm run backtest -- --demo                    # synthetic data, no subscription
+    npm run download -- 2022-05-16 2026-12-23     # needs ThetaData options plan ($40 tier) with Theta Terminal v3 running
+    npm run backtest
+
+SPX's path is rebuilt from the options themselves, so no index data is needed. Fills use the minute after each signal, at mid, halfway, and full bid/ask. To pass, a strategy needs 100+ trades, a profit in both the earlier 60% and later 40% of days, and a result unlikely to be luck after adjusting for the number of strategies tried.
+
+Limits: ranges and stops see one price per minute; expiration uses the implied 16:00 price, not the official settlement; Fed days and half days are skipped.
+
 ## Design notes
 
 - Claude cannot pick strikes, size, or create a trade. It can only add caution or block. If a Claude call fails, new ideas are blocked.

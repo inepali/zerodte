@@ -10,6 +10,8 @@
     "check": "node --env-file-if-exists=.env src/check.ts",
     "demo": "node src/demo.ts",
     "report": "node src/report.ts",
+    "download": "node src/backtest/download.ts",
+    "backtest": "node --max-old-space-size=4096 src/backtest/main.ts",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc -p ."
   }
