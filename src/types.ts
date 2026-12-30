@@ -44,8 +44,13 @@ export interface DayState {
 }
 export interface Provider {
   bars(symbol: string, now: number): Promise<Bar[]>;
-  chain(symbol: string, date: string, now: number): Promise<OptQuote[]>;
+  /** strikes: ones that must be included, because you hold them. */
+  chain(symbol: string, date: string, now: number, strikes?: number[]): Promise<OptQuote[]>;
   vix(now: number): Promise<number | null>;
+  /** Fails if prices can't be read, so a lost sign-in shows up at the open and not mid-trade. */
+  ready?(): Promise<void>;
+  /** When the sign-in runs out, or null when there is none. Absent if the source needs none. */
+  expiresAt?(): number | null;
 }
 export interface NewsView { status: "ok" | "off" | "failed"; risk: "low" | "elevated" | "high"; bias: "bullish" | "bearish" | "mixed"; summary: string }
 export interface Review { status: "ok" | "off" | "failed"; verdict: "approve" | "caution" | "veto"; reason: string }

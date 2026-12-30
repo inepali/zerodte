@@ -20,8 +20,8 @@ export interface Deps { cfg: Config; provider: Provider; brain: Brain; notify: N
 type Result = { errors: string[] };
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-async function loadChain(d: Deps, st: DayState, s: SymbolCfg, date: string, now: number, minutesLeft: number): Promise<Chain> {
-  const quotes = (await d.provider.chain(s.symbol, date, now)).filter((q) => q.root === s.root);
+async function loadChain(d: Deps, st: DayState, s: SymbolCfg, date: string, now: number, minutesLeft: number, strikes: number[] = []): Promise<Chain> {
+  const quotes = (await d.provider.chain(s.symbol, date, now, strikes)).filter((q) => q.root === s.root);
   if (!quotes.length) throw new Error("no same-day options returned");
   const chain = new Chain(quotes, minutesLeft), newest = chain.newestQuote();
   if (newest !== null && now - newest > d.cfg.data.maxQuoteAgeMin * MIN) throw new Error("option quotes are stale or delayed");
@@ -48,8 +48,9 @@ export async function manage(d: Deps, st: DayState, now: number): Promise<Result
     const idea = st.positions.find((p) => p.symbol === s.symbol && p.status === "open");
     const held = () => st.trades.filter((t) => t.date === date && t.symbol === s.symbol && t.status === "open");
     if (!idea && !held().length) continue;
+    const strikes = [...held(), ...(idea ? [idea] : [])].flatMap((p) => p.legs.map((l) => l.strike));
     let chain: Chain;
-    try { chain = await loadChain(d, st, s, date, now, ses.close - minute); }
+    try { chain = await loadChain(d, st, s, date, now, ses.close - minute, strikes); }
     catch (e) {
       errors.push(`${s.symbol}: ${message(e)}`);
       for (const t of held()) await blind(d, st, t, message(e), now);
@@ -132,6 +133,8 @@ export async function seek(d: Deps, st: DayState, now: number): Promise<Result> 
     st.greeted = true;
     const ev = evs.length ? evs.map((e) => `${e.name} ${clock(e.minute)}`).join(", ") : "none on the calendar";
     await d.notify("zerodte is watching", `${cfg.symbols.map((s) => s.symbol).join(", ")} until ${clock(ses.close)} ET. Big events: ${ev}.`, 2);
+    try { await d.provider.ready?.(); }
+    catch (e) { errors.push(message(e)); await d.notify("No live prices today yet", `${message(e)}\nUntil this is fixed there are no tickets and no exit calls.`, 5); }
   }
 
   const latest = Math.min(cfg.entry.latest, ses.close - cfg.entry.minMinutesBeforeClose);

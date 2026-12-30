@@ -31,11 +31,19 @@ Needs Node 22.18+ and no packages.
 
     npm run try       # practise on a simulated day at http://localhost:8787, no keys needed
     cp .env.example .env
+    npm run login     # once: opens Robinhood's sign-in page for live prices
     npm run check     # tests each connection; best during market hours
     npm start         # leave running on an always-on machine
     npm run report    # your results and paper results so far
 
-Keys (in `.env`): `TRADIER_TOKEN` (production token from a Tradier Brokerage account), `ANTHROPIC_API_KEY` (optional; without it only the rules run), `NTFY_TOPIC` (any long random name; subscribe to it in the ntfy app). `npm run try -- up 4` picks another day: up, down, range or reversal, and a number.
+Keys (in `.env`): `ANTHROPIC_API_KEY` (optional; without it only the rules run), `NTFY_TOPIC` (any long random name; subscribe to it in the ntfy app). `npm run try -- up 4` picks another day: up, down, range or reversal, and a number.
+
+**Prices come from Robinhood's Trading MCP.** You sign in on Robinhood's page, so the bot never sees your password. Robinhood has no read-only permission: the saved sign-in (`data/robinhood.json`, readable only by you) could place trades if someone took it, so guard it like a password. The bot's own code can call six price tools and nothing else (`READ_TOOLS` in `src/robinhood.ts`). The sign-in renews itself; if that stops working you get an alert, and `npm run login` fixes it without a restart.
+
+- Bot on another machine: run `npm run login` there, open the link in any browser, then paste back the address of the page that fails to load.
+- Don't copy `data/robinhood.json` to a second machine. Each renewal works once, so the two would sign each other out.
+- `npm run login -- --out` forgets the sign-in.
+- Tradier still works as a backup: `DATA_SOURCE=tradier` and a production `TRADIER_TOKEN`.
 
 **Dashboard from your phone:** it answers only on its own machine unless `HOST=0.0.0.0`, which needs `DASHBOARD_PASSWORD`. Use Tailscale or HTTPS, never plain http over the internet. The Docker image sets `HOST`, so it won't start without the password.
 
@@ -79,6 +87,8 @@ Limits: ranges and stops see one price per minute; expiration uses the implied 1
 
 ## Design notes
 
+- Robinhood publishes no request limit. Calls are held to 6 a second and quotes cover strikes within 3% of the price, plus any leg you hold.
+- 5m bars are built from 1m bars, because Robinhood's own 5m bars have been seen to miss trades.
 - Finding ideas and watching trades run as separate loops, so waiting on Claude never delays an exit call.
 - The stop's second half exists for butterflies: their credit is usually over half the width, so 2x credit could never be reached.
 - `mode: "paper"` in `src/config.ts` goes back to paper tracking with an alert each way.

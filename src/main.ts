@@ -4,15 +4,23 @@ import { config } from "./config.ts";
 import { manage, seek } from "./engine.ts";
 import { fileJournal, history, loadState, ntfy, saveState } from "./io.ts";
 import { listen, type Live } from "./server.ts";
-import { tradier } from "./tradier.ts";
+import { SignInNeeded } from "./robinhood-auth.ts";
+import { source } from "./source.ts";
+import type { Provider } from "./types.ts";
 
-const { TRADIER_TOKEN, ANTHROPIC_API_KEY, NTFY_TOPIC, HOST, PORT, DASHBOARD_PASSWORD, DASHBOARD_URL, HEARTBEAT_URL } = process.env;
-if (!TRADIER_TOKEN) { console.error("TRADIER_TOKEN is missing. Copy .env.example to .env, or run `npm run try` for a simulated day."); process.exit(1); }
+const { ANTHROPIC_API_KEY, NTFY_TOPIC, HOST, PORT, DASHBOARD_PASSWORD, DASHBOARD_URL, HEARTBEAT_URL } = process.env;
 if (!NTFY_TOPIC) console.warn("NTFY_TOPIC is not set: alerts will only print here, so you could miss an exit.");
 if (!ANTHROPIC_API_KEY) console.warn("ANTHROPIC_API_KEY is not set: running rules only, no news check, plan or debrief.");
 
 const notify = ntfy(NTFY_TOPIC, DASHBOARD_URL || undefined);
-const deps = { cfg: config, provider: tradier(TRADIER_TOKEN), brain: ANTHROPIC_API_KEY ? claudeBrain(config, ANTHROPIC_API_KEY) : noBrain, notify, journal: fileJournal, history };
+let warnedAt = 0, provider: Provider;
+// A sign-in that can't renew itself still works for up to a day, so there is time to fix it.
+const warn = (m: string) => { if (Date.now() - warnedAt > 12 * 3_600_000) { warnedAt = Date.now(); void notify("Sign in to Robinhood again soon", `${m}\nRun: npm run login. The bot can keep running.`, 4); } };
+try {
+  provider = source(process.env, warn);
+  if (provider.expiresAt && !provider.expiresAt()) throw new SignInNeeded();
+} catch (e) { console.error(`${e instanceof Error ? e.message : e}\nOr run \`npm run try\` for a simulated day.`); process.exit(1); }
+const deps = { cfg: config, provider, brain: ANTHROPIC_API_KEY ? claudeBrain(config, ANTHROPIC_API_KEY) : noBrain, notify, journal: fileJournal, history };
 let state = loadState(et(Date.now()).date);
 const live: Live = { lastMonitor: 0, lastSeek: 0, errors: [] };
 const errs: Record<string, string[]> = {};

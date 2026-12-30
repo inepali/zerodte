@@ -1,12 +1,13 @@
 {
   "name": "zerodte",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.18" },
   "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.0" },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/main.ts",
+    "login": "node src/login.ts",
     "check": "node --env-file-if-exists=.env src/check.ts",
     "try": "node src/try.ts",
     "demo": "node src/demo.ts",
