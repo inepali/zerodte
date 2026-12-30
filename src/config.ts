@@ -7,6 +7,10 @@ export interface SymbolCfg {
 }
 
 export const config = {
+  // manual: you place and close every trade yourself; the bot prepares tickets and watches your real fills.
+  // paper: ideas are only tracked on paper, with an alert each way.
+  mode: "manual" as "manual" | "paper",
+
   symbols: [
     { symbol: "SPX", signal: "SPY", root: "SPXW", offset: 20, width: 10 },
     { symbol: "SPY", signal: "SPY", root: "SPY", offset: 2, width: 2 },
@@ -31,8 +35,12 @@ export const config = {
     maxTradesPerDay: 3,
     maxContracts: 1,
   },
-  exit: { takeProfitPct: 0.5, stopMultiple: 2, minutesBeforeClose: 30 },
+  exit: { takeProfitPct: 0.5, stopMultiple: 2, maxLossPct: 0.5, minutesBeforeClose: 30 }, // stop: 2x credit or half the max loss, whichever comes first
   fills: { slippage: 0.5, feePerLeg: 1.0 }, // slippage: 0 = mid, 1 = full bid/ask cross
+  ticket: { goodForMin: 10, minCreditPct: 0.9, maxPerDay: 6 }, // leave it after this long, or below this share of the quoted credit. maxPerDay counts skipped ones too
+  alerts: { remindMin: 3, blindMin: 2, blindRemindMin: 10 }, // for trades you really hold
+  plan: { at: 9 * 60 + 50, retryMin: 3 },
+  debrief: { minAfterClose: 15, latestAfterClose: 90, retryMin: 10, maxTries: 3 },
   data: { maxBarAgeMin: 12, maxQuoteAgeMin: 3 },
 
   ai: {
@@ -44,6 +52,7 @@ export const config = {
       "https://www.federalreserve.gov/feeds/press_all.xml",
     ],
   },
-  loopSeconds: 60,
+  loopSeconds: 60,        // looking for new ideas
+  monitorSeconds: 15,     // watching what is open
 };
 export type Config = typeof config;

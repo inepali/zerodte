@@ -1,0 +1,101 @@
+// What you tell the bot about trades you placed by hand. It records what happened, so it warns about broken limits but never refuses a real fill.
+import type { Config } from "./config.ts";
+import { say, usd } from "./team.ts";
+import type { DayState, Journal, Leg, OptType, Trade } from "./types.ts";
+
+export class InputError extends Error {}
+const need = (ok: unknown, msg: string) => { if (!ok) throw new InputError(msg); };
+const find = (st: DayState, id: unknown): Trade => { const t = st.trades.find((x) => x.id === id); if (!t) throw new InputError("That trade isn't on file."); return t; };
+export interface Ctx { cfg: Config; st: DayState; now: number; journal: Journal }
+
+/** Net profit in dollars. A trade that expires worthless has no closing fees. */
+export function profit(cfg: Config, t: Pick<Trade, "credit" | "contracts" | "legs">, debit: number, closing = true): number {
+  return ((t.credit - debit) * 100 - t.legs.length * (closing ? 2 : 1) * cfg.fills.feePerLeg) * t.contracts;
+}
+
+function width(legs: Leg[]): number {
+  const wing = (t: OptType) => {
+    const s = legs.find((l) => l.type === t && l.side === "sell"), b = legs.find((l) => l.type === t && l.side === "buy");
+    if (!s || !b) return 0;
+    const w = t === "put" ? s.strike - b.strike : b.strike - s.strike;
+    need(w > 0, `The ${t} you bought must be further from the price than the ${t} you sold.`);
+    return w;
+  };
+  const w = Math.max(wing("put"), wing("call"));
+  const sp = legs.find((l) => l.side === "sell" && l.type === "put"), sc = legs.find((l) => l.side === "sell" && l.type === "call");
+  if (sp && sc) need(sp.strike <= sc.strike, "The put you sold must not be above the call you sold.");
+  return w;
+}
+
+/** Records your opening fill, or corrects one still open. */
+export function recordFill({ cfg, st, now, journal }: Ctx, b: any): { trade: Trade; warnings: string[] } {
+  const idea = st.positions.find((p) => p.id === b?.id), old = st.trades.find((t) => t.id === b?.id), base = old ?? idea;
+  if (!base) throw new InputError("That ticket isn't on file.");
+  need(old?.status !== "closed", "That trade is already closed. Reopen it first.");
+  const credit = Number(b.credit), contracts = Number(b.contracts);
+  need(Number.isInteger(contracts) && contracts >= 1 && contracts <= 100, "Contracts must be a whole number from 1 to 100.");
+  const strikes: unknown[] = Array.isArray(b.strikes) ? b.strikes : base.legs.map((l) => l.strike);
+  need(strikes.length === base.legs.length && strikes.every((k) => Number.isFinite(Number(k)) && Number(k) > 0), "Every leg needs a strike.");
+  const legs = base.legs.map((l, i) => ({ ...l, strike: Number(strikes[i]), delta: Number(strikes[i]) === l.strike ? l.delta : NaN }));
+  const w = width(legs);
+  need(Number.isFinite(credit) && credit > 0 && credit < w, `Enter the credit per share, like 1.85. It must be above 0 and below the ${w}-point width.`);
+
+  const planned = old?.plannedCredit ?? base.credit, maxLossPerContract = (w - credit) * 100;
+  const trade: Trade = { id: base.id, date: old?.date ?? st.date, symbol: base.symbol, strategy: base.strategy, legs, credit, plannedCredit: planned, width: w,
+    maxLossPerContract, contracts, enteredAt: old?.enteredAt ?? now, status: "open" };
+  st.trades = [...st.trades.filter((t) => t.id !== trade.id), trade];
+  if (idea?.ticket) idea.ticket.state = "taken";
+
+  const warnings: string[] = [], risk = maxLossPerContract * contracts;
+  if (risk > cfg.risk.maxLossPerTrade) warnings.push(`This can lose ${usd(risk)}, over your ${usd(cfg.risk.maxLossPerTrade)} limit per trade.`);
+  if (contracts > cfg.risk.maxContracts) warnings.push(`${contracts} contracts is over your limit of ${cfg.risk.maxContracts}.`);
+  if (credit < planned * cfg.ticket.minCreditPct) warnings.push(`You got ${credit.toFixed(2)} against ${planned.toFixed(2)} planned, below the ticket's minimum.`);
+  if (credit > planned * 1.5) warnings.push(`${credit.toFixed(2)} is far above the ${planned.toFixed(2)} planned. Check it's right.`);
+  journal(old ? "trade_fix" : "trade_open", trade, now);
+  say(st, now, "desk", "monitor", `${old ? "Corrected" : "Filled"}: ${trade.symbol} ${trade.strategy}, ${contracts} at ${credit.toFixed(2)}. Watch it.`);
+  for (const text of warnings) say(st, now, "risk", "you", text);
+  return { trade, warnings };
+}
+
+export function recordClose({ cfg, st, now, journal }: Ctx, b: any): Trade {
+  const t = find(st, b?.id), debit = b.debit === "" || b.debit == null ? NaN : Number(b.debit);
+  need(t.status === "open", "That trade is already closed.");
+  need(Number.isFinite(debit) && debit >= 0 && debit <= t.width * 1.2, "Enter the price per share you paid to close, like 0.90. Use 0 if it expired worthless.");
+  t.status = "closed"; t.closedAt = now; t.debit = debit; t.mark = debit; t.pnl = profit(cfg, t, debit, debit > 0);
+  journal("trade_close", t, now);
+  say(st, now, "desk", "coach", `Closed ${t.symbol} ${t.strategy} at ${debit.toFixed(2)}: ${usd(t.pnl)} after estimated fees.`);
+  return t;
+}
+export function reopen({ st, now, journal }: Ctx, b: any): Trade {
+  const t = find(st, b?.id);
+  need(t.status === "closed", "That trade is still open.");
+  t.status = "open"; delete t.closedAt; delete t.debit; delete t.pnl; delete t.exit; delete t.mark;
+  journal("trade_reopen", { id: t.id }, now);
+  say(st, now, "desk", "monitor", `${t.symbol} ${t.strategy} was marked closed by mistake. Watch it again.`);
+  return t;
+}
+/** For a fill entered by mistake: you never held this. */
+export function removeTrade({ st, now, journal }: Ctx, b: any) {
+  const t = find(st, b?.id);
+  need(t.status === "open", "Reopen it first.");
+  st.trades = st.trades.filter((x) => x !== t);
+  const idea = st.positions.find((p) => p.id === t.id);
+  if (idea?.ticket) idea.ticket.state = "expired";
+  journal("trade_remove", { id: t.id }, now);
+  say(st, now, "desk", "monitor", `${t.symbol} ${t.strategy} was never placed. Stop watching it.`);
+}
+export function pass({ st, now, journal }: Ctx, b: any) {
+  const p = st.positions.find((x) => x.id === b?.id);
+  need(p?.ticket?.state === "live", "That ticket is no longer waiting.");
+  p!.ticket!.state = "passed";
+  journal("ticket_pass", { id: p!.id }, now);
+  say(st, now, "desk", "monitor", `Passed on ${p!.symbol} ${p!.strategy}. Track it on paper only.`);
+}
+/** Stops reminders for the current reason. A more urgent one still alerts. */
+export function hold({ st, now, journal }: Ctx, b: any) {
+  const t = find(st, b?.id);
+  need(t.status === "open" && t.exit, "There is no exit call to hold through.");
+  t.exit!.held = true;
+  journal("trade_hold", { id: t.id, reason: t.exit!.reason }, now);
+  say(st, now, "desk", "monitor", `Holding ${t.symbol} through "${t.exit!.reason}".`);
+}

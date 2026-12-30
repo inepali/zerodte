@@ -10,7 +10,7 @@ import { sim, SIM_DATE, SIM_OPEN, type Scenario } from "../src/sim.ts";
 import { parseBars, parseChain } from "../src/tradier.ts";
 import type { Brain, Provider } from "../src/types.ts";
 
-const wide: Config = { ...config, risk: { ...config.risk, maxLossPerTrade: 1e5, maxDailyLoss: 1e6, maxOpen: 9, maxTradesPerDay: 9 } };
+const wide: Config = { ...config, mode: "paper", risk: { ...config.risk, maxLossPerTrade: 1e5, maxDailyLoss: 1e6, maxOpen: 9, maxTradesPerDay: 9 } };
 async function runDay(provider: Provider, brain: Brain = noBrain, cfg: Config = wide) {
   const st = newDay(SIM_DATE), log: any[] = [], notes: string[] = [], errors: string[] = [];
   const d = { cfg, provider, brain, journal: (event: string, x: object) => { log.push({ event, ...structuredClone(x) }); }, notify: async (t: string) => { notes.push(t); } };

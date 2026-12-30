@@ -1,6 +1,6 @@
 {
   "name": "zerodte",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.18" },
@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/main.ts",
     "check": "node --env-file-if-exists=.env src/check.ts",
+    "try": "node src/try.ts",
     "demo": "node src/demo.ts",
     "report": "node src/report.ts",
     "download": "node src/backtest/download.ts",

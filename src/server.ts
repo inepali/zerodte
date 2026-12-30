@@ -1,0 +1,101 @@
+// The dashboard. It reads the bot's state and records what you did by hand. It has no way to place an order.
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { clock, et, events, session } from "./calendar.ts";
+import type { Config } from "./config.ts";
+import { stopPrice, targetPrice } from "./exits.ts";
+import type { Record_ } from "./history.ts";
+import { exposure } from "./risk.ts";
+import { TEAM } from "./team.ts";
+import { hold, InputError, pass, recordClose, recordFill, removeTrade, reopen, type Ctx } from "./trades.ts";
+import type { DayState, Journal } from "./types.ts";
+
+export interface Live { lastMonitor: number; lastSeek: number; errors: string[]; simulated?: boolean }
+export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; password?: string }
+
+const actions: Record<string, (c: Ctx, b: any) => unknown> = {
+  "/api/fill": (c, b) => ({ warnings: recordFill(c, b).warnings }), "/api/close": recordClose, "/api/reopen": reopen,
+  "/api/remove": removeTrade, "/api/pass": pass, "/api/hold": hold,
+};
+
+export function snapshot(d: ServerDeps) {
+  const { cfg } = d, st = d.state(), now = d.now(), { date, minute } = et(now), ses = session(date);
+  const prices = (p: any) => ({ ...p, target: targetPrice(cfg, p), stop: stopPrice(cfg, p), spot: st.lastSpot[p.symbol] ?? null });
+  const today = st.trades.filter((t) => t.date === st.date), x = exposure(st);
+  return {
+    now, date, clock: clock(minute), simulated: !!d.live.simulated, mode: cfg.mode,
+    market: !ses ? "closed today" : minute < ses.open ? "opens 9:30" : minute < ses.close ? "open" : "closed",
+    outBy: ses ? clock(ses.close - cfg.exit.minutesBeforeClose) : null,
+    // A frozen loop must be visible: nothing else would tell you the exits have stopped.
+    monitorAgeSec: d.live.lastMonitor ? Math.round((now - d.live.lastMonitor) / 1000) : null, errors: d.live.errors,
+    events: events(date).map((e) => `${e.name} ${clock(e.minute)}`), vix: st.vix ?? null, news: st.news ?? null, plan: st.plan ?? null, debrief: st.debrief ?? null,
+    limits: { perTrade: cfg.risk.maxLossPerTrade, daily: cfg.risk.maxDailyLoss, trades: cfg.risk.maxTradesPerDay, used: Math.max(0, -x.realized) + x.atRisk, count: x.count },
+    pnl: { closed: today.reduce((s, t) => s + (t.status === "closed" ? t.pnl! : 0), 0), open: today.reduce((s, t) => s + (t.status === "open" ? t.pnl ?? 0 : 0), 0) },
+    trades: st.trades.map(prices), ideas: st.positions.map(prices), team: TEAM, handoffs: st.handoffs, record: d.history(),
+  };
+}
+
+const digest = (s: string) => createHash("sha256").update(s).digest();
+const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
+async function body(req: IncomingMessage): Promise<string> {
+  let s = "";
+  for await (const c of req) { s += c; if (s.length > 10_000) throw new InputError("Too much data."); }
+  return s;
+}
+
+export function dashboard(d: ServerDeps): Server {
+  const page = readFileSync(new URL("./dashboard.html", import.meta.url), "utf8"), sessions = new Set<string>();
+  let lockedUntil = 0, misses = 0;
+  const send = (res: ServerResponse, code: number, type: string, text: string, extra: Record<string, string> = {}) => {
+    res.writeHead(code, { "content-type": `${type}; charset=utf-8`, "cache-control": "no-store", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", ...extra });
+    res.end(text);
+  };
+  const json = (res: ServerResponse, code: number, x: object) => send(res, code, "application/json", JSON.stringify(x));
+
+  return createServer(async (req, res) => {
+    try {
+      const path = new URL(req.url ?? "/", "http://x").pathname, host = req.headers.host ?? "";
+      // Without a password only this machine may ask. Checking the name stops other websites from reaching it through DNS tricks.
+      if (!d.password && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) return json(res, 403, { error: "Open this at localhost, or set DASHBOARD_PASSWORD." });
+      if (req.method === "POST") {
+        const origin = req.headers.origin;
+        if (origin && new URL(origin).host !== host) return json(res, 403, { error: "Wrong origin." });
+      }
+      if (d.password) {
+        if (req.method === "POST" && path === "/login") {
+          if (Date.now() < lockedUntil) return json(res, 429, { error: "Too many tries. Wait a minute." });
+          const given = String(JSON.parse(await body(req))?.password ?? "");
+          if (!same(given, d.password)) { if (++misses >= 5) { misses = 0; lockedUntil = Date.now() + 60_000; } return json(res, 401, { error: "Wrong password." }); }
+          misses = 0;
+          const id = randomBytes(32).toString("hex"); sessions.add(id);
+          const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+          return send(res, 200, "application/json", "{}", { "set-cookie": `zd=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${secure}` });
+        }
+        const id = /(?:^|;\s*)zd=([0-9a-f]{64})/.exec(req.headers.cookie ?? "")?.[1];
+        if ((!id || !sessions.has(id)) && path !== "/") return json(res, 401, { error: "Sign in first." });
+      }
+      if (req.method === "GET" && path === "/") return send(res, 200, "text/html", page);
+      if (req.method === "GET" && path === "/api/state") return json(res, 200, snapshot(d));
+      if (req.method === "POST" && actions[path]) {
+        if (!String(req.headers["content-type"]).startsWith("application/json")) return json(res, 415, { error: "Send JSON." });
+        const b = JSON.parse(await body(req));
+        const out = actions[path]({ cfg: d.cfg, st: d.state(), now: d.now(), journal: d.journal }, b);
+        d.save();
+        return json(res, 200, { ok: true, ...(out && typeof out === "object" && "warnings" in out ? out : {}) });
+      }
+      json(res, 404, { error: "Not found." });
+    } catch (e) {
+      if (e instanceof InputError || e instanceof SyntaxError) return json(res, 400, { error: e instanceof InputError ? e.message : "That wasn't readable." });
+      console.error("dashboard:", e); if (!res.headersSent) json(res, 500, { error: "Something went wrong. Check the bot's log." });
+    }
+  });
+}
+
+/** Refuses to be reachable from other machines without a password. */
+export function listen(d: ServerDeps, host = "127.0.0.1", port = 8787): Promise<Server> {
+  const local = ["127.0.0.1", "localhost", "::1"].includes(host);
+  if (!local && (d.password?.length ?? 0) < 12) throw new Error("Set DASHBOARD_PASSWORD (12+ characters) before opening the dashboard to other machines.");
+  return new Promise((ok, no) => { const s = dashboard(d); s.once("error", no); s.listen(port, host, () => ok(s)); });
+}

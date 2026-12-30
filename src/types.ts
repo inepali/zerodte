@@ -15,11 +15,32 @@ export interface Proposal {
 export interface Position extends Proposal {
   id: string; openedAt: number; status: "open" | "closed";
   mark?: number; pnl?: number; closedAt?: number; exitReason?: string;
+  ticket?: Ticket; // manual mode only
 }
+/** What you are asked to place by hand. A ticket can go stale while the idea keeps being tracked on paper. */
+export interface Ticket { state: "live" | "taken" | "passed" | "expired"; until: number; minCredit: number; nowCredit?: number }
+/** A trade you really placed, at your real fill. Shares its id with the idea it came from. */
+export interface Trade {
+  id: string; date: string; symbol: string; strategy: StrategyName; legs: Leg[];
+  credit: number; plannedCredit: number; width: number; maxLossPerContract: number; contracts: number;
+  enteredAt: number; status: "open" | "closed";
+  mark?: number; markedAt?: number; pnl?: number; // open: if closed now. closed: final
+  exit?: { reason: string; rank: number; at: number; alertedAt: number; held?: boolean };
+  blindSince?: number; blindAlertAt?: number; askedForResult?: boolean;
+  closedAt?: number; debit?: number;
+}
+export type Agent = "analyst" | "news" | "strategist" | "risk" | "desk" | "monitor" | "coach";
+export interface Handoff { at: number; from: Agent; to: Agent | "you"; text: string }
+export interface Allowed { creditSpreads: boolean; condors: boolean; butterflies: boolean }
+export interface Plan { status: "ok" | "off" | "failed"; allowed: Allowed; summary: string; watch: string }
+export interface Debrief { status: "ok" | "off" | "failed"; summary: string; lessons: string[]; suggestions: { setting: string; change: string; why: string }[] }
 export interface DayState {
   date: string; positions: Position[];
   lastBar: Record<string, number>; lastSpot: Record<string, number>; cooldownUntil: Record<string, number>;
   greeted: boolean;
+  trades: Trade[]; handoffs: Handoff[]; skips: Record<string, number>; lastRegime: Record<string, string>;
+  vix?: number | null; news?: NewsView; plan?: Plan; planRetryAt?: number;
+  debrief?: Debrief; debriefTries?: number; debriefRetryAt?: number;
 }
 export interface Provider {
   bars(symbol: string, now: number): Promise<Bar[]>;
@@ -31,6 +52,8 @@ export interface Review { status: "ok" | "off" | "failed"; verdict: "approve" | 
 export interface Brain {
   news(now: number): Promise<NewsView>;
   review(facts: object): Promise<Review>;
+  plan(facts: object): Promise<Plan>;
+  debrief(facts: object): Promise<Debrief>;
 }
 export type Notify = (title: string, message: string, priority?: number) => Promise<void>;
 export type Journal = (event: string, data: object, now: number) => void;

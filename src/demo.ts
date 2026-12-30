@@ -7,7 +7,7 @@ console.log("SIMULATED DATA. This shows how alerts look, not whether the strateg
 for (const kind of ["up", "range", "reversal"] as Scenario[]) {
   console.log(`\n===== simulated ${kind} day =====`);
   const st = newDay(SIM_DATE), provider = sim(kind); let now = SIM_OPEN;
-  const deps = { cfg: config, provider, brain: noBrain, journal: () => {},
+  const deps = { cfg: { ...config, mode: "paper" as const }, provider, brain: noBrain, journal: () => {},
     notify: async (t: string, m: string) => console.log(`\n${clock(et(now).minute)} ET  ${t}\n${m}`) };
   for (; now <= SIM_OPEN + 391 * 60_000; now += 60_000) (await tick(deps, st, now)).errors.forEach((e) => console.log("error", e));
 }

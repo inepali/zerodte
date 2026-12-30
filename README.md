@@ -1,20 +1,45 @@
 # zerodte
 
-An alert-only partner for 0DTE credit trades on SPX, SPY and QQQ. It never places orders. Not financial advice.
+A team of agents for 0DTE credit trades on SPX, SPY and QQQ. **You place and close every trade yourself.** The bot finds setups, writes the ticket, watches your real fill and tells you when to get out. It has no way to place an order. Not financial advice.
 
-Every minute: price data → rules classify the day → strikes are chosen → risk gates → Claude reads the news and can veto → phone alert. It then paper-tracks each idea and alerts you when to exit.
+## The team
+
+| Agent | Does | Runs on |
+|---|---|---|
+| Market Analyst | Reads trend, range and VWAP on 5m and 15m bars | Code |
+| News Scout | Rates headline risk | Claude |
+| Strategist | At 9:50 ET, decides which setups are allowed today. Can only remove some | Claude |
+| Risk Officer | Checks limits, then a last look that can veto | Code, then Claude |
+| Trade Desk | Places and closes the trades in Robinhood | You |
+| Position Monitor | Watches your fills every 15 seconds and calls the exits | Code |
+| Coach | After the close, debriefs the day and suggests changes. Never applies them | Claude |
+
+Every hand-off is kept and shown on the dashboard.
+
+## A trade, start to finish
+
+1. A ticket reaches your phone: strikes, credit, the lowest credit worth taking, and how long it's good for (10 minutes).
+2. Place it in Robinhood as one multi-leg limit order. Then tap **I placed it** and enter your real credit. **A trade you don't record is not watched.**
+3. The monitor works out target and stop from your credit, and alerts you to close. It repeats every 3 minutes until you record the close or choose to hold; a more urgent reason alerts again.
+4. Close it in Robinhood, tap **I closed it**, enter what you paid.
+
+If prices go missing for 2 minutes while you hold a trade, you're told to watch it yourself. Skipped tickets are still tracked on paper, so you can compare. Partial closes aren't supported.
 
 ## Run it
 
 Needs Node 22.18+ and no packages.
 
-    npm run demo      # simulated days, no keys needed
+    npm run try       # practise on a simulated day at http://localhost:8787, no keys needed
     cp .env.example .env
     npm run check     # tests each connection; best during market hours
     npm start         # leave running on an always-on machine
-    npm run report    # paper results so far
+    npm run report    # your results and paper results so far
 
-Keys (in `.env`): `TRADIER_TOKEN` (production token from a Tradier Brokerage account), `ANTHROPIC_API_KEY` (optional), `NTFY_TOPIC` (any long random name; subscribe to it in the ntfy app).
+Keys (in `.env`): `TRADIER_TOKEN` (production token from a Tradier Brokerage account), `ANTHROPIC_API_KEY` (optional; without it only the rules run), `NTFY_TOPIC` (any long random name; subscribe to it in the ntfy app). `npm run try -- up 4` picks another day: up, down, range or reversal, and a number.
+
+**Dashboard from your phone:** it answers only on its own machine unless `HOST=0.0.0.0`, which needs `DASHBOARD_PASSWORD`. Use Tailscale or HTTPS, never plain http over the internet. The Docker image sets `HOST`, so it won't start without the password.
+
+**If the bot dies, it can't tell you.** Set `HEARTBEAT_URL` to a dead man's switch such as healthchecks.io.
 
 Always-on hosting: use the Dockerfile on a small VM or container host with a volume at `/app/data`. Vercel functions are the wrong fit because this is a continuous loop.
 
@@ -29,9 +54,9 @@ Always-on hosting: use the Dockerfile on a small VM or container host with a vol
 
 Votes: price vs VWAP, 5m EMA 9/21, 15m EMA 5/13, opening range break, VWAP slope.
 
-Entries 10:00-13:30 ET, at least 90 minutes before the close, none around a Fed decision. Exits: 50% of credit, stop at 2x credit, short strike touched (not butterflies), 15 minutes before a Fed decision, or 30 minutes before the close.
+Entries 10:00-13:30 ET, at least 90 minutes before the close, none around a Fed decision. Exits: 50% of credit, stop at 2x credit or half the max loss (whichever comes first), short strike touched (not butterflies), 15 minutes before a Fed decision, or 30 minutes before the close.
 
-All limits live in `src/config.ts`. Defaults: 1 contract, $1,000 max loss per idea, $2,000 worst case per day, 2 open, 3 per day. Most SPX condors exceed $1,000 and are skipped until you raise it. The thresholds are starting points, not backtested values.
+All limits live in `src/config.ts`. Defaults: 1 contract, $1,000 max loss per idea, $2,000 worst case per day, 2 open, 3 per day, 6 tickets offered per day. Most SPX condors exceed $1,000 and are skipped until you raise it. The thresholds are starting points, not backtested values.
 
 ## Backtest
 
@@ -54,6 +79,10 @@ Limits: ranges and stops see one price per minute; expiration uses the implied 1
 
 ## Design notes
 
+- Finding ideas and watching trades run as separate loops, so waiting on Claude never delays an exit call.
+- The stop's second half exists for butterflies: their credit is usually over half the width, so 2x credit could never be reached.
+- `mode: "paper"` in `src/config.ts` goes back to paper tracking with an alert each way.
+- Fees are an estimate ($1 per leg each way, `feePerLeg`). Set it to what Robinhood charges you; it decides whether small SPY and QQQ spreads are worth it.
 - Claude cannot pick strikes, size, or create a trade. It can only add caution or block. If a Claude call fails, new ideas are blocked.
 - SPX spot comes from put-call parity on live options, because index feeds can be 15 minutes late.
 - Deltas are computed here from live quotes; vendor Greeks update too slowly for 0DTE.
