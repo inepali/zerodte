@@ -7,12 +7,13 @@ import type { Config } from "./config.ts";
 import { stopPrice, targetPrice } from "./exits.ts";
 import type { Record_ } from "./history.ts";
 import { exposure } from "./risk.ts";
+import type { Scan } from "./scan.ts";
 import { TEAM } from "./team.ts";
 import { hold, InputError, pass, recordClose, recordFill, removeTrade, reopen, type Ctx } from "./trades.ts";
 import type { DayState, Journal } from "./types.ts";
 
 export interface Live { lastMonitor: number; lastSeek: number; errors: string[]; simulated?: boolean }
-export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; password?: string }
+export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; scan?: () => Promise<Scan>; password?: string }
 
 const actions: Record<string, (c: Ctx, b: any) => unknown> = {
   "/api/fill": (c, b) => ({ warnings: recordFill(c, b).warnings }), "/api/close": recordClose, "/api/reopen": reopen,
@@ -78,6 +79,10 @@ export function dashboard(d: ServerDeps): Server {
       }
       if (req.method === "GET" && path === "/") return send(res, 200, "text/html", page);
       if (req.method === "GET" && path === "/api/state") return json(res, 200, snapshot(d));
+      if (req.method === "POST" && path === "/api/scan" && d.scan) {
+        try { return json(res, 200, await d.scan()); }
+        catch (e) { console.error("check now:", e); return json(res, 502, { error: `Couldn't check: ${e instanceof Error ? e.message : e}` }); }
+      }
       if (req.method === "POST" && actions[path]) {
         if (!String(req.headers["content-type"]).startsWith("application/json")) return json(res, 415, { error: "Send JSON." });
         const b = JSON.parse(await body(req));

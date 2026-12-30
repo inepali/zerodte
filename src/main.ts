@@ -4,6 +4,7 @@ import { config } from "./config.ts";
 import { manage, seek } from "./engine.ts";
 import { fileJournal, history, loadState, ntfy, saveState } from "./io.ts";
 import { listen, type Live } from "./server.ts";
+import { scan, scanner } from "./scan.ts";
 import { SignInNeeded } from "./robinhood-auth.ts";
 import { source } from "./source.ts";
 import type { Provider } from "./types.ts";
@@ -25,7 +26,7 @@ let state = loadState(et(Date.now()).date);
 const live: Live = { lastMonitor: 0, lastSeek: 0, errors: [] };
 const errs: Record<string, string[]> = {};
 
-await listen({ cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal: fileJournal, history, password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
+await listen({ cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal: fileJournal, history, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
 console.log(`Dashboard: ${DASHBOARD_URL || `http://localhost:${Number(PORT) || 8787}`}`);
 
 /** Two loops, so waiting on Claude for a new idea never delays an exit call. */

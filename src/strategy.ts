@@ -1,7 +1,10 @@
 import type { Config, SymbolCfg } from "./config.ts";
 import { Chain, mid } from "./pricing.ts";
 import type { Read } from "./regime.ts";
-import type { Leg, OptType, Proposal, StrategyName } from "./types.ts";
+import type { Allowed, Leg, OptType, Proposal, StrategyName } from "./types.ts";
+
+/** Which part of the morning plan each strategy falls under. */
+export const kind: Record<StrategyName, keyof Allowed> = { "put credit spread": "creditSpreads", "call credit spread": "creditSpreads", "iron condor": "condors", "iron butterfly": "butterflies" };
 
 type Result = { ok: Proposal } | { no: string };
 const nearest = (xs: number[], x: number) => xs.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));

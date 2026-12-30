@@ -38,6 +38,7 @@ ul.lessons{margin:0;padding-left:20px}[hidden]{display:none!important}#toast{pos
   <div class="col">
     <section><div id="day" class="facts"></div></section>
     <section class="plain"><h2>Your trades</h2><div id="trades" class="stack"></div></section>
+    <section><div class="row" style="align-items:center"><h2 style="margin:0">Live conditions</h2><button id="check" type="button" class="right">Check now</button></div><div id="scan" class="stack" aria-live="polite"><p class="dim">The bot looks by itself every minute. Tap to see what it sees right now.</p></div></section>
     <section class="plain"><h2>Tickets</h2><div id="tickets" class="stack"></div></section>
     <section id="debrief" hidden></section>
     <section><h2>Track record</h2><div id="record"></div></section>
@@ -120,6 +121,24 @@ function table(title, xs) {
   return el("div", { className: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, [title, "Trades", "Won", "Total", "Average", "Worst"].map((h) => el("th", { scope: "col" }, h)))),
     el("tbody", {}, xs.map((r) => el("tr", {}, el("td", {}, cap(r.group)), el("td", {}, String(r.trades)), el("td", {}, r.winPct + "%"), el("td", { className: sign(r.total) }, usd(r.total)), el("td", {}, usd(r.avg)), el("td", {}, usd(r.worst)))))));
 }
+function lookCard(l) {
+  const x = l.setup;
+  return el("div", { style: "border-top:1px solid var(--line);padding-top:12px", className: "stack" },
+    el("div", { className: "row" }, el("h3", {}, l.symbol), el("span", { className: "num" }, px(l.spot)), el("b", { className: "right " + (l.error ? "bad" : "") }, l.error ? "Can't read it" : cap(l.read))),
+    l.error ? el("p", { className: "bad" }, l.error) : null,
+    l.reasons.length ? el("p", { className: "dim" }, `${l.reasons.join(", ")}. Expected move \u00b1${px(l.expectedMove)}.`) : null,
+    x ? el("p", { className: "num" }, `Would look at: ${x.strategy}, ${x.legs.map((g) => `${g.side} ${g.strike} ${g.type}`).join(", ")}. Credit about ${px(x.credit)}, max loss ${usd(x.maxLoss)}.`) : null,
+    l.error ? null : l.blocks.length ? el("p", {}, el("b", {}, "No trade: "), l.blocks.join("; ") + ".") : x ? el("p", { className: "good" }, "Rules pass. If the news check passes too, a ticket appears below within a few minutes.") : null);
+}
+$("check").onclick = async (e) => {
+  const b = e.currentTarget; b.disabled = true; b.textContent = "Checking\u2026";
+  try {
+    const r = await fetch("/api/scan", { method: "POST" }), s = await r.json();
+    if (r.status === 401) load(); else if (!r.ok) toast(s.error || "That didn't work.");
+    else $("scan").replaceChildren(el("p", { className: "dim num" }, `As of ${s.clock} ET. Market ${s.market}${s.vix ? `, VIX ${s.vix.toFixed(1)}` : ""}.${s.looks.length ? " This is a look, not a ticket." : " There is nothing to read until it opens."}`), ...s.looks.map(lookCard));
+  } catch { toast("Can't reach the bot."); }
+  b.disabled = false; b.textContent = "Check now";
+};
 let drawn = {};
 function put(id, kids) { const key = kids.map((k) => k.outerHTML).join(""); if (drawn[id] === key) return; drawn[id] = key; $(id).replaceChildren(...kids); }
 function draw() {

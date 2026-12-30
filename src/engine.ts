@@ -4,17 +4,16 @@ import { exitSignal, stopPrice, targetPrice } from "./exits.ts";
 import { Chain } from "./pricing.ts";
 import { completed, confirmed } from "./regime.ts";
 import { entryBlock, lossBlock } from "./risk.ts";
-import { packagePrice, pick } from "./strategy.ts";
+import { kind, packagePrice, pick } from "./strategy.ts";
 import { say, usd } from "./team.ts";
 import { profit } from "./trades.ts";
-import type { Allowed, Bar, Brain, DayState, Journal, Notify, Position, Proposal, Provider, StrategyName, Trade } from "./types.ts";
+import type { Bar, Brain, DayState, Journal, Notify, Position, Proposal, Provider, Trade } from "./types.ts";
 
 export const newDay = (date: string): DayState => ({ date, positions: [], lastBar: {}, lastSpot: {}, cooldownUntil: {}, greeted: false,
   trades: [], handoffs: [], skips: {}, lastRegime: {} });
 
 export const legText = (p: Pick<Proposal, "legs">) => p.legs.map((l) => `${l.side.toUpperCase()} ${l.strike} ${l.type}${Number.isFinite(l.delta) ? ` (${Math.abs(l.delta).toFixed(2)}Δ)` : ""}`).join("\n");
 const MIN = 60_000;
-const kind: Record<StrategyName, keyof Allowed> = { "put credit spread": "creditSpreads", "call credit spread": "creditSpreads", "iron condor": "condors", "iron butterfly": "butterflies" };
 
 export interface Deps { cfg: Config; provider: Provider; brain: Brain; notify: Notify; journal: Journal; history?: () => object }
 type Result = { errors: string[] };
