@@ -100,9 +100,10 @@ function tradeCard(t) {
   return el("div", { className: "card" },
     past ? el("div", { className: "banner warnb" }, "Expired without a result", el("p", {}, `Check Robinhood${t.symbol === "SPX" ? "" : ", including for assigned shares"}, then record the close.`))
       : t.exit ? el("div", { className: "banner exit" }, `Close now: ${t.exit.reason}`, el("p", {}, `Called at ${at(t.exit.at)}${t.exit.held ? ". You chose to hold." : ". Cancel any resting close order first."}`)) : null,
+    t.lockedAt && !t.exit && !past ? el("div", { className: "banner", style: "border:1px solid var(--accent);color:var(--accent)" }, "Profit locked, letting it run", el("p", {}, `Take it now at ${px(t.mark)}, or wait. You get a close call at ${px(t.floor)} going up or ${px(t.target)} going down.`)) : null,
     t.blindSince && !past ? el("div", { className: "banner warnb" }, "No live price", el("p", {}, "Exit calls are off until it returns. Watch this in Robinhood.")) : null,
     el("div", {}, el("h3", {}, title), el("p", { className: "dim num" }, `${t.contracts} contract(s) at ${px(t.credit)}, ${at(t.enteredAt)}`)),
-    past ? null : el("div", { className: "facts" }, fact("if closed now", t.pnl == null ? "–" : usd(t.pnl), sign(t.pnl)), fact("price now", px(t.mark)), fact("take profit", px(t.target)), fact("stop", px(t.stop)), fact("out by, ET", S.outBy), fact(t.symbol + " now", px(t.spot))),
+    past ? null : el("div", { className: "facts" }, fact("if closed now", t.pnl == null ? "–" : usd(t.pnl), sign(t.pnl)), fact("price now", px(t.mark)), t.lockedAt ? fact("profit floor", px(t.floor)) : t.lockAt != null ? fact("locks at", px(t.lockAt)) : null, fact("take profit", px(t.target)), fact("stop", px(t.stop)), fact("out by, ET", S.outBy), fact(t.symbol + " now", px(t.spot))),
     legs(t),
     openForm === key + "c" ? closeForm(t) : openForm === key + "e" ? fillForm(t, t) : el("div", { className: "row" }, btn("I closed it", show(key + "c"), true), t.exit && !t.exit.held && !past ? btn("Hold, stop reminding", () => post("/api/hold", { id: t.id })) : null, btn("Fix my fill", show(key + "e"))));
 }
@@ -112,9 +113,9 @@ function ticketCard(p) {
     el("p", { className: "dim num" }, `${at(p.openedAt)}, ${p.legs.map((l) => `${l.side} ${l.strike} ${l.type}`).join(", ")}. On paper: ${p.pnl != null ? usd(p.pnl) : "still open"}.`),
     openForm === p.id ? fillForm(p) : el("div", { className: "row" }, btn("I took it anyway", show(p.id))));
   return el("div", { className: "card" }, low ? el("div", { className: "banner warnb" }, "The credit has dropped too low", el("p", {}, "Skip it unless it comes back above the minimum.")) : null,
-    el("div", {}, el("h3", {}, title), el("p", { className: "dim num" }, `${p.contracts} contract(s), expires today. Good until ${at(k.until)}.`)),
+    el("div", {}, el("h3", {}, title), el("p", { className: "dim num" }, `${p.early ? "Early entry. " : ""}${p.contracts} contract(s), expires today. Good until ${at(k.until)}.`)),
     el("div", { className: "facts" }, fact("credit now", px(k.nowCredit), low ? "bad" : ""), fact("skip it below", px(k.minCredit)), fact("max loss", usd(p.maxLossPerContract * p.contracts)), fact("max gain", usd(p.credit * 100 * p.contracts))),
-    legs(p), el("p", { className: "dim num" }, `If you fill at ${px(p.credit)}: take profit at ${px(p.target)}, stop at ${px(p.stop)}, out by ${S.outBy} ET.`),
+    legs(p), el("p", { className: "dim num" }, `If you fill at ${px(p.credit)}: ${p.lockAt != null ? `lock profit at ${px(p.lockAt)}, ` : ""}take profit at ${px(p.target)}, stop at ${px(p.stop)}, out by ${S.outBy} ET.`),
     openForm === p.id ? fillForm(p) : el("div", { className: "row" }, btn("I placed it", show(p.id), true), btn("Pass", () => post("/api/pass", { id: p.id }))));
 }
 function table(title, xs) {
@@ -157,17 +158,17 @@ function draw() {
   if (!document.activeElement?.closest?.("form[data-open]") || !openForm) {
     const waiting = s.ideas.filter((p) => p.ticket && p.ticket.state !== "taken").sort((a, b) => (b.ticket.state === "live") - (a.ticket.state === "live") || b.openedAt - a.openedAt);
     put("trades", s.trades.length ? [...open, ...s.trades.filter((t) => t.status === "closed")].map(tradeCard) : [el("p", { className: "dim" }, "None yet. Record a fill on a ticket and it will be watched here.")]);
-    put("tickets", waiting.length ? waiting.map(ticketCard) : [el("p", { className: "dim" }, "Nothing waiting. New ones come between 10:00 and 1:30 ET.")]);
+    put("tickets", waiting.length ? waiting.map(ticketCard) : [el("p", { className: "dim" }, "Nothing waiting. New ones come between 9:50 and 1:30 ET.")]);
   }
   const last = Object.fromEntries(s.handoffs.map((h) => [h.from, h]));
   put("team", s.team.map((a) => el("li", {}, el("div", {}, el("b", {}, a.name), " ", el("small", {}, a.by)), el("span", { className: last[a.id] ? "" : "dim" }, last[a.id]?.text ?? a.does + "."))));
   const name = Object.fromEntries(s.team.map((a) => [a.id, a.name])); name.you = "You";
-  put("notes", s.handoffs.length ? s.handoffs.slice(-60).reverse().map((h) => el("li", {}, el("span", { className: "num" }, `${at(h.at)}, ${name[h.from]} to ${name[h.to]}`), h.text)) : [el("li", { className: "dim" }, "The team starts at 9:50 ET.")]);
+  put("notes", s.handoffs.length ? s.handoffs.slice(-60).reverse().map((h) => el("li", {}, el("span", { className: "num" }, `${at(h.at)}, ${name[h.from]} to ${name[h.to]}`), h.text)) : [el("li", { className: "dim" }, "The team starts at 9:40 ET.")]);
   const d = s.debrief; $("debrief").hidden = d?.status !== "ok";
   if (d?.status === "ok") put("debrief", [el("h2", {}, "Coach's debrief"), el("div", { className: "stack" }, el("p", {}, d.summary), d.lessons.length ? el("ul", { className: "lessons" }, d.lessons.map((l) => el("li", {}, l))) : null,
     d.suggestions.map((x) => el("p", {}, el("b", {}, `Suggested: ${x.setting}. `), `${x.change}. ${x.why}`)), d.suggestions.length ? el("p", { className: "dim" }, "Nothing changes unless you edit src/config.ts.") : null)]);
   const r = s.record, n = Math.max(r.real[0]?.trades ?? 0, r.paper[0]?.trades ?? 0);
-  put("record", [r.real.length ? table("Yours", r.real) : null, r.paper.length ? table("On paper", r.paper) : null, el("p", { className: "dim" }, !n ? "Nothing closed yet." : n < 50 ? `Only ${n} closed. Too few to judge anything.` : "After estimated fees.")].filter(Boolean));
+  put("record", [r.real.length ? table("Yours", r.real) : null, r.paper.length ? table("On paper", r.paper) : null, r.styles.length ? table("Same ideas, other exits", r.styles) : null, r.entries.length > 1 ? table("Entry time", r.entries) : null, el("p", { className: "dim" }, !n ? "Nothing closed yet." : n < 50 ? `Only ${n} closed. Too few to judge anything.` : "After estimated fees.")].filter(Boolean));
 }
 async function load() {
   try {

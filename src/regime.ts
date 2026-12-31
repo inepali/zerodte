@@ -14,13 +14,13 @@ export function to15(bars: Bar[]): Bar[] {
   return [...g.values()].filter((x) => x.length === 3).map((x) => ({
     t: x[0].t, o: x[0].o, h: Math.max(...x.map((b) => b.h)), l: Math.min(...x.map((b) => b.l)), c: x[2].c, v: x.reduce((s, b) => s + b.v, 0) }));
 }
-export interface Read { regime: Regime; score: number; efficiency: number; vwap: number; orHigh: number; orLow: number; close: number; reasons: string[] }
+export interface Read { regime: Regime; score: number; efficiency: number; vwap: number; orHigh: number; orLow: number; close: number; reasons: string[]; early?: boolean }
 
-export function read(all: Bar[], date: string): Read | null {
+export function read(all: Bar[], date: string, early = false): Read | null {
   const today = all.filter((b) => et(b.t).date === date && et(b.t).minute >= 570);
-  const or = today.filter((b) => et(b.t).minute < 600);
+  const or = today.filter((b) => et(b.t).minute < (early ? 585 : 600));
   const m15 = to15(all);
-  if (or.length < 6 || today.length < 7 || all.length < 40 || m15.length < 12) return null;
+  if (or.length < (early ? 3 : 6) || today.length < (early ? 4 : 7) || all.length < 40 || m15.length < 12) return null;
 
   const vwapAt = (n: number) => {
     let pv = 0, v = 0;
@@ -44,20 +44,24 @@ export function read(all: Bar[], date: string): Read | null {
   ];
   const score = votes.reduce((s, [, v]) => s + v, 0);
   // Net move / total path over the last hour: near 1 is a clean trend, near 0 is chop.
-  const w = closes.slice(-13);
+  // Early on, only today's bars count: the overnight gap would look like a clean trend.
+  const w = early ? [today[0].o, ...today.map((b) => b.c)] : closes.slice(-13);
   const path = w.slice(1).reduce((s, x, i) => s + Math.abs(x - w[i]), 0);
   const efficiency = path ? Math.abs(w.at(-1)! - w[0]) / path : 0;
   const pad = (orHigh - orLow) * 0.25;
 
   let regime: Regime = "unclear";
-  if (score >= 4 && confirm15 === 1 && efficiency >= 0.3) regime = "up";
+  if (early) { if (Math.abs(score) === 5 && efficiency >= 0.3) regime = score > 0 ? "up" : "down"; }
+  else if (score >= 4 && confirm15 === 1 && efficiency >= 0.3) regime = "up";
   else if (score <= -4 && confirm15 === -1 && efficiency >= 0.3) regime = "down";
   else if (Math.abs(score) <= 2 && efficiency < 0.3 && close <= orHigh + pad && close >= orLow - pad) regime = "range";
   const reasons = votes.map(([n, v]) => `${n} ${v > 0 ? "up" : v < 0 ? "down" : "neutral"}`);
-  return { regime, score, efficiency, vwap, orHigh, orLow, close, reasons };
+  return { regime, score, efficiency, vwap, orHigh, orLow, close, reasons, ...(early ? { early } : {}) };
 }
 /** Requires the same read on two completed 5m bars in a row, to skip one-bar flickers. */
-export function confirmed(all: Bar[], date: string): Read | null {
+export function confirmed(all: Bar[], date: string, early = false): Read | null {
+  // Until there are two full reads to compare, only a unanimous early one counts.
+  if (early && all.filter((b) => et(b.t).date === date && et(b.t).minute >= 570).length < 8) return read(all, date, true);
   const now = read(all, date), prev = read(all.slice(0, -1), date);
   if (!now) return null;
   return prev && prev.regime === now.regime ? now : { ...now, regime: "unclear" };

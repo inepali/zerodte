@@ -41,7 +41,7 @@ test("trend days give the right side at 20 points; range days give 0.25/0.10 con
   for (const kind of ["up", "down", "range"] as const) for (let seed = 1; seed <= 12; seed++) {
     const { log, errors } = await runDay(sim(kind, seed)); assert.deepEqual(errors, []);
     for (const e of log.filter((x) => x.event === "entry")) {
-      const min = et(e.openedAt).minute; assert.ok(min >= 600 && min <= 810);
+      const min = et(e.openedAt).minute; assert.ok(min >= (e.early ? 590 : 610) && min <= 810); if (e.early) assert.ok(e.strategy.includes("credit spread"));
       if (e.strategy === "iron condor") {
         for (const l of e.legs) assert.ok(Math.abs(Math.abs(l.delta) - (l.side === "sell" ? .25 : .10)) <= .05);
         if (kind === "range") seen.range++;
@@ -84,7 +84,7 @@ test("stale quotes, stale bars, and AM-settled roots are refused", async () => {
 });
 test("risk gates: windows, half day, Fed day, daily cap", () => {
   const st = newDay(SIM_DATE), g = (m: number, close = 960, ev = events(SIM_DATE)) => entryBlock(config, st, "SPX", m, close, ev, 0);
-  assert.ok(g(599)); assert.equal(g(600), null); assert.equal(g(810), null); assert.ok(g(811));
+  assert.ok(g(589)); assert.equal(g(590), null); assert.ok(entryBlock({ ...config, entry: { ...config.entry, early: { on: false, from: 590 } } }, st, "SPX", 599, 960, [], 0)); assert.equal(g(810), null); assert.ok(g(811));
   assert.equal(g(690, 780), null); assert.ok(g(691, 780));
   assert.ok(g(760, 960, events("2027-01-27"))!.includes("Fed")); assert.equal(g(700, 960, events("2027-01-27")), null);
   const p: any = { maxLossPerContract: 900, contracts: 1 };

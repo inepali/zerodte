@@ -8,7 +8,7 @@ A team of agents for 0DTE credit trades on SPX, SPY and QQQ. **You place and clo
 |---|---|---|
 | Market Analyst | Reads trend, range and VWAP on 5m and 15m bars | Code |
 | News Scout | Rates headline risk | Claude |
-| Strategist | At 9:50 ET, decides which setups are allowed today. Can only remove some | Claude |
+| Strategist | At 9:40 ET, decides which setups are allowed today. Can only remove some | Claude |
 | Risk Officer | Checks limits, then a last look that can veto | Code, then Claude |
 | Trade Desk | Places and closes the trades in Robinhood | You |
 | Position Monitor | Watches your fills every 15 seconds and calls the exits | Code |
@@ -20,7 +20,7 @@ Every hand-off is kept and shown on the dashboard.
 
 1. A ticket reaches your phone: strikes, credit, the lowest credit worth taking, and how long it's good for (10 minutes).
 2. Place it in Robinhood as one multi-leg limit order. Then tap **I placed it** and enter your real credit. **A trade you don't record is not watched.**
-3. The monitor works out target and stop from your credit, and alerts you to close. It repeats every 3 minutes until you record the close or choose to hold; a more urgent reason alerts again.
+3. The monitor works out target and stop from your credit. At 50% of the credit it tells you the profit is locked: take it, or let it run. It calls the close if the profit slips back to 35%, reaches 80%, or the stop or time exit hits. It repeats every 3 minutes until you record the close or choose to hold; a more urgent reason alerts again.
 4. Close it in Robinhood, tap **I closed it**, enter what you paid.
 
 If prices go missing for 2 minutes while you hold a trade, you're told to watch it yourself. Skipped tickets are still tracked on paper, so you can compare. Partial closes aren't supported.
@@ -54,6 +54,14 @@ Always-on hosting: use the Dockerfile on a small VM or container host with a vol
 
 **Check now** on the dashboard (or `npm run now`) shows the current read, the setup it would consider and what blocks it. It never makes a ticket and doesn't use Claude. The bot itself looks for setups every 60 seconds, on each finished 5m bar, and checks open trades every 15; both are in `src/config.ts`.
 
+## Win rate, early entry and late exit
+
+- **Early entry:** from 9:50 ET, before the 30-minute range is done. Trend trades only, all five signals must agree, and the ticket says EARLY. `entry.early.on: false` goes back to 10:00.
+- **Late exit:** the profit lock above. `exit.lock.on: false` goes back to closing at 50%. The floor is a call to act, not a guarantee: a fast move can skip past it.
+- **Which works?** Every idea is also scored on paper under three exits (take 25%, take 50%, lock and run), and early against regular entries. See the dashboard or `npm run report`. Give it 50+ trades.
+
+A high win rate is not the same as making money. In a model of fairly priced options, changing only the exit moved the win rate from 46% to 66% while the average result per trade stayed the same: minus the trading costs. Judge by the average, with the win rate beside it.
+
 ## Rules
 
 | Read | Condition (SPY bars drive SPX) | Idea |
@@ -65,7 +73,7 @@ Always-on hosting: use the Dockerfile on a small VM or container host with a vol
 
 Votes: price vs VWAP, 5m EMA 9/21, 15m EMA 5/13, opening range break, VWAP slope.
 
-Entries 10:00-13:30 ET, at least 90 minutes before the close, none around a Fed decision. Exits: 50% of credit, stop at 2x credit or half the max loss (whichever comes first), short strike touched (not butterflies), 15 minutes before a Fed decision, or 30 minutes before the close.
+Entries 10:00-13:30 ET (early trend entries from 9:50), at least 90 minutes before the close, none around a Fed decision. Exits: profit locked at 50% of credit, then closed at 80% or on a slip back to 35%; stop at 2x credit or half the max loss (whichever comes first), short strike touched (not butterflies), 15 minutes before a Fed decision, or 30 minutes before the close.
 
 All limits live in `src/config.ts`. Defaults: 1 contract, $1,000 max loss per idea, $2,000 worst case per day, 2 open, 3 per day, 6 tickets offered per day. Most SPX condors exceed $1,000 and are skipped until you raise it. The thresholds are starting points, not backtested values.
 

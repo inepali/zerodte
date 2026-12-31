@@ -16,8 +16,9 @@ export function exposure(st: DayState): { realized: number; atRisk: number; open
 
 /** Time and account checks that need no market data. Returns the reason to stay out, or null. */
 export function entryBlock(cfg: Config, st: DayState, symbol: string, minute: number, close: number, evs: MarketEvent[], now: number): string | null {
+  const earliest = cfg.entry.early.on ? cfg.entry.early.from : cfg.entry.earliest;
   const latest = Math.min(cfg.entry.latest, close - cfg.entry.minMinutesBeforeClose);
-  if (minute < cfg.entry.earliest) return `before ${clock(cfg.entry.earliest)} entry window`;
+  if (minute < earliest) return `before ${clock(earliest)} entry window`;
   if (minute > latest) return `after ${clock(latest)} entry cutoff`;
   for (const e of evs) if (e.minute > 570 && minute >= e.minute - 90 && minute < e.minute + 45) return `${e.name} at ${clock(e.minute)}`;
   if ([...st.positions, ...st.trades.filter((t) => t.date === st.date)].some((p) => p.symbol === symbol && p.status === "open")) return "already have an open idea";

@@ -16,6 +16,9 @@ export interface Position extends Proposal {
   id: string; openedAt: number; status: "open" | "closed";
   mark?: number; pnl?: number; closedAt?: number; exitReason?: string;
   ticket?: Ticket; // manual mode only
+  peak?: number;   // best share of the credit it could have kept so far
+  early?: boolean; // entered before the 30-minute range was done
+  tests?: Record<string, { peak: number; pnl?: number; reason?: string }>; // the same idea under each exit style
 }
 /** What you are asked to place by hand. A ticket can go stale while the idea keeps being tracked on paper. */
 export interface Ticket { state: "live" | "taken" | "passed" | "expired"; until: number; minCredit: number; nowCredit?: number }
@@ -23,7 +26,7 @@ export interface Ticket { state: "live" | "taken" | "passed" | "expired"; until:
 export interface Trade {
   id: string; date: string; symbol: string; strategy: StrategyName; legs: Leg[];
   credit: number; plannedCredit: number; width: number; maxLossPerContract: number; contracts: number;
-  enteredAt: number; status: "open" | "closed";
+  enteredAt: number; status: "open" | "closed"; early?: boolean; peak?: number; lockedAt?: number;
   mark?: number; markedAt?: number; pnl?: number; // open: if closed now. closed: final
   exit?: { reason: string; rank: number; at: number; alertedAt: number; held?: boolean };
   blindSince?: number; blindAlertAt?: number; askedForResult?: boolean;

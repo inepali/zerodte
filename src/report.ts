@@ -6,6 +6,8 @@ const show = (title: string, xs: object[]) => { console.log(`\n${title}`); if (x
 show("Trades you placed", h.real);
 if (h.avgFillVsPlan !== null) console.log(`Your credit against the ticket: ${h.avgFillVsPlan >= 0 ? "+" : ""}${h.avgFillVsPlan.toFixed(2)} per share on average.`);
 show("Every idea, on paper", h.paper);
+show("The same ideas under each exit style", h.styles);
+show("Early against regular entries, on paper", h.entries);
 const n = Math.max(h.real[0]?.trades ?? 0, h.paper[0]?.trades ?? 0);
 if (n && n < 50) console.log(`Only ${n} closed: too few to judge. Short premium looks good until its first large loss.`);
 const skips = by(rows.filter((r) => r.event === "skip"), (x) => x.why.replace(/[\d.]+/g, "#").slice(0, 60));

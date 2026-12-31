@@ -1,6 +1,6 @@
 import { clock, et, events, session } from "./calendar.ts";
 import type { Config, SymbolCfg } from "./config.ts";
-import { exitSignal, stopPrice, targetPrice } from "./exits.ts";
+import { exitSignal, floorPrice, kept, lockPrice, stopPrice, styles, targetPrice } from "./exits.ts";
 import { Chain } from "./pricing.ts";
 import { completed, confirmed } from "./regime.ts";
 import { entryBlock, lossBlock } from "./risk.ts";
@@ -28,9 +28,15 @@ async function loadChain(d: Deps, st: DayState, s: SymbolCfg, date: string, now:
   return chain;
 }
 
+const net = (d: Deps, p: Position, cost: number) => (p.credit - cost) * 100 * p.contracts - p.legs.length * 2 * d.cfg.fills.feePerLeg * p.contracts;
+const testing = (p: Position) => Object.values(p.tests ?? {}).some((t) => !t.reason);
+function closeTest(d: Deps, p: Position, style: string, cost: number, reason: string, now: number) {
+  const t = p.tests![style]; t.reason = reason; t.pnl = net(d, p, cost);
+  d.journal("style", { id: p.id, style, strategy: p.strategy, early: !!p.early, pnl: t.pnl, reason }, now);
+}
 function closePaper(d: Deps, p: Position, cost: number, reason: string, now: number) {
   p.status = "closed"; p.closedAt = now; p.exitReason = reason; p.mark = cost;
-  p.pnl = (p.credit - cost) * 100 * p.contracts - p.legs.length * 2 * d.cfg.fills.feePerLeg * p.contracts;
+  p.pnl = net(d, p, cost);
   if (p.ticket?.state === "live") p.ticket.state = "expired";
   d.journal("exit", p, now);
 }
@@ -46,8 +52,9 @@ export async function manage(d: Deps, st: DayState, now: number): Promise<Result
   for (const s of cfg.symbols) {
     const idea = st.positions.find((p) => p.symbol === s.symbol && p.status === "open");
     const held = () => st.trades.filter((t) => t.date === date && t.symbol === s.symbol && t.status === "open");
-    if (!idea && !held().length) continue;
-    const strikes = [...held(), ...(idea ? [idea] : [])].flatMap((p) => p.legs.map((l) => l.strike));
+    const tests = st.positions.filter((p) => p.symbol === s.symbol && testing(p));
+    if (!idea && !held().length && !tests.length) continue;
+    const strikes = [...held(), ...(idea ? [idea] : []), ...tests].flatMap((p) => p.legs.map((l) => l.strike));
     let chain: Chain;
     try { chain = await loadChain(d, st, s, date, now, ses.close - minute, strikes); }
     catch (e) {
@@ -63,7 +70,14 @@ export async function manage(d: Deps, st: DayState, now: number): Promise<Result
       delete t.blindSince; delete t.blindAlertAt;
       t.mark = cost; t.markedAt = now; t.pnl = profit(cfg, t, cost);
       if (wasBlind) await d.notify(`${t.symbol} prices are back`, `Watching your ${t.strategy} again. Now ${cost.toFixed(2)} to close.`, 4);
-      const sig = exitSignal(cfg, t, cost, chain.spot, minute, ses.close, evs);
+      t.peak = Math.max(t.peak ?? -99, kept(t, cost));
+      const sig = exitSignal(cfg, t, cost, chain.spot, minute, ses.close, evs, t.peak);
+      if (!sig && !t.exit && cfg.exit.lock.on && !t.lockedAt && t.peak >= cfg.exit.takeProfitPct) {
+        t.lockedAt = now;
+        d.journal("lock", { id: t.id, cost }, now);
+        say(st, now, "monitor", "you", `${t.symbol} ${t.strategy} reached ${Math.round(cfg.exit.takeProfitPct * 100)}% of its credit. Letting it run, with a floor at ${floorPrice(cfg, t).toFixed(2)}.`);
+        await d.notify(`PROFIT LOCK: ${t.symbol} ${t.strategy}`, `About ${usd(t.pnl)} now. Close at ${cost.toFixed(2)} to take it, or let it run.\nIf you wait, you'll get a close call when the price climbs back to ${floorPrice(cfg, t).toFixed(2)}, falls to ${targetPrice(cfg, t).toFixed(2)}, or it's time to be out. A fast move can still skip past the floor.`, 4);
+      }
       if (sig && (!t.exit || sig.rank > t.exit.rank)) {
         t.exit = { ...sig, at: now, alertedAt: now };
         d.journal("exit_call", { id: t.id, ...sig, cost }, now);
@@ -74,11 +88,20 @@ export async function manage(d: Deps, st: DayState, now: number): Promise<Result
         await exitAlert(d, t, cost, true, !sig);
       }
     }
+    for (const p of tests) {
+      const c = packagePrice(chain, p.legs, "close", cfg.fills.slippage);
+      if (c !== null) for (const [name, t] of Object.entries(p.tests!)) if (!t.reason) {
+        t.peak = Math.max(t.peak, kept(p, c));
+        const x = exitSignal(cfg, p, c, chain.spot, minute, ses.close, evs, t.peak, styles[name]);
+        if (x) closeTest(d, p, name, c, x.reason, now);
+      }
+    }
     if (idea?.status !== "open") continue;
     const cost = packagePrice(chain, idea.legs, "close", cfg.fills.slippage);
     if (cost === null) { errors.push(`${s.symbol}: cannot price the open idea`); continue; }
     idea.mark = cost;
-    const sig = exitSignal(cfg, idea, cost, chain.spot, minute, ses.close, evs);
+    idea.peak = Math.max(idea.peak ?? -99, kept(idea, cost));
+    const sig = exitSignal(cfg, idea, cost, chain.spot, minute, ses.close, evs, idea.peak);
     if (sig) {
       closePaper(d, idea, cost, sig.reason, now);
       if (cfg.mode === "paper") await d.notify(`CLOSE ${s.symbol} ${idea.strategy}: ${sig.reason}`,
@@ -108,9 +131,11 @@ async function blind(d: Deps, st: DayState, t: Trade, why: string, now: number) 
 }
 
 async function afterClose(d: Deps, st: DayState, now: number) {
-  for (const p of st.positions.filter((x) => x.status === "open")) {
+  for (const p of st.positions.filter((x) => x.status === "open" || testing(x))) {
     const spot = st.lastSpot[p.symbol] ?? p.spot;
     const value = p.legs.reduce((s, l) => s + (l.side === "sell" ? 1 : -1) * Math.max(0, l.type === "call" ? spot - l.strike : l.strike - spot), 0);
+    for (const [name, t] of Object.entries(p.tests ?? {})) if (!t.reason) closeTest(d, p, name, value, "expired", now);
+    if (p.status !== "open") continue;
     closePaper(d, p, value, "expired (estimated from last seen price)", now);
     if (d.cfg.mode === "paper") await d.notify(`${p.symbol} idea expired`, `Estimated ${usd(p.pnl!)}. The bot had no quote for a timed exit, so check your broker.`, 4);
   }
@@ -151,7 +176,7 @@ export async function seek(d: Deps, st: DayState, now: number): Promise<Result> 
       if (st.lastBar[s.symbol] === lastBar) continue; // already judged this bar
       const chain = await loadChain(d, st, s, date, now, ses.close - minute);
 
-      const r = confirmed(bars, date);
+      const r = confirmed(bars, date, cfg.entry.early.on);
       st.lastBar[s.symbol] = lastBar;
       const regime = r?.regime ?? "unclear";
       if (r && st.lastRegime[s.symbol] !== regime) {
@@ -184,19 +209,20 @@ export async function seek(d: Deps, st: DayState, now: number): Promise<Result> 
       const late = entryBlock(cfg, st, s.symbol, minute, ses.close, evs, now) ?? lossBlock(cfg, st, p);
       if (late) { skip(late); continue; }
 
-      const pos: Position = { ...p, id: `${date}-${s.symbol}-${minute}`, openedAt: now, status: "open" };
+      const pos: Position = { ...p, id: `${date}-${s.symbol}-${minute}`, openedAt: now, status: "open", ...(r.early ? { early: true } : {}), tests: Object.fromEntries(Object.keys(styles).map((k) => [k, { peak: -99 }])) };
       const manual = cfg.mode === "manual", until = now + cfg.ticket.goodForMin * MIN;
       if (manual) pos.ticket = { state: "live", until, minCredit: Math.max(p.credit * cfg.ticket.minCreditPct, p.width * cfg.entry.minCreditPct), nowCredit: p.credit };
       st.positions.push(pos);
       d.journal("entry", { ...pos, read: r, news, review }, now);
       say(st, now, "risk", "desk", `${s.symbol} ${p.strategy} is cleared, max loss ${usd(p.maxLossPerContract * p.contracts)}.${review.status === "ok" ? ` ${review.reason}` : ""}`);
-      await d.notify(`${s.symbol} setup: ${p.strategy}${review.verdict === "caution" ? " (caution)" : ""}`, [
+      await d.notify(`${s.symbol} ${r.early ? "EARLY " : ""}setup: ${p.strategy}${review.verdict === "caution" ? " (caution)" : ""}`, [
         manual ? `Place it yourself by ${clock(et(until).minute)} ET, ${p.contracts} contract(s), expiring today:` : "",
         legText(p),
         `Credit ~${p.credit.toFixed(2)}${manual ? `, skip it below ${pos.ticket!.minCredit.toFixed(2)}` : ""} | max loss ${usd(p.maxLossPerContract * p.contracts)} | max gain ${usd(p.credit * 100 * p.contracts)}, before fees`,
         `Spot ${p.spot.toFixed(2)}, expected move ±${p.expectedMove.toFixed(2)}${vix ? `, VIX ${vix.toFixed(1)}` : ""}`,
         `Why (${s.signal} ${regime === "range" ? "range" : `trend ${regime}`}): ${r.reasons.join(", ")}`,
-        `Exit: take profit at ${targetPrice(cfg, p).toFixed(2)}, stop at ${stopPrice(cfg, p).toFixed(2)}, out by ${clock(ses.close - cfg.exit.minutesBeforeClose)} ET`,
+        r.early ? "Early entry: the opening range isn't finished, so there is less to go on." : "",
+        `Exit: ${cfg.exit.lock.on ? `lock profit at ${lockPrice(cfg, p)!.toFixed(2)}, let it run to ${targetPrice(cfg, p).toFixed(2)}` : `take profit at ${targetPrice(cfg, p).toFixed(2)}`}, stop at ${stopPrice(cfg, p).toFixed(2)}, out by ${clock(ses.close - cfg.exit.minutesBeforeClose)} ET`,
         news.status === "ok" ? `News (${news.risk} risk): ${news.summary}` : "News: not checked (AI is off)",
         review.status === "ok" ? `AI review: ${review.reason}` : "AI review: off",
         manual ? "Then record your fill in the dashboard, or nothing will watch it." : "",
@@ -246,7 +272,7 @@ async function debrief(d: Deps, st: DayState, now: number, after: number) {
   const slim = (p: Position | Trade) => ({ symbol: p.symbol, strategy: p.strategy, credit: p.credit, width: p.width, contracts: p.contracts, pnl: p.status === "closed" ? Math.round(p.pnl!) : "not recorded" });
   const out = await d.brain.debrief({ date: st.date, plan: st.plan, skipped: st.skips, record: d.history?.(),
     ideas: st.positions.map((p) => ({ ...slim(p), exit: p.exitReason, ticket: p.ticket?.state })),
-    trades: trades.map((t) => ({ ...slim(t), plannedCredit: t.plannedCredit, paidToClose: t.debit, exitCalled: t.exit?.reason,
+    trades: trades.map((t) => ({ ...slim(t), plannedCredit: t.plannedCredit, paidToClose: t.debit, exitCalled: t.exit?.reason, profitLocked: !!t.lockedAt,
       minutesFromCallToClose: t.exit && t.closedAt ? Math.round((t.closedAt - t.exit.at) / MIN) : null, heldThroughCall: !!t.exit?.held })) });
   if (out.status === "failed") { st.debriefTries = tries + 1; st.debriefRetryAt = now + cfg.debrief.retryMin * MIN; return; }
   st.debrief = out;

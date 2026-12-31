@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { clock, et, events, session } from "./calendar.ts";
 import type { Config } from "./config.ts";
-import { stopPrice, targetPrice } from "./exits.ts";
+import { floorPrice, lockPrice, stopPrice, targetPrice } from "./exits.ts";
 import type { Record_ } from "./history.ts";
 import { exposure } from "./risk.ts";
 import type { Scan } from "./scan.ts";
@@ -22,7 +22,7 @@ const actions: Record<string, (c: Ctx, b: any) => unknown> = {
 
 export function snapshot(d: ServerDeps) {
   const { cfg } = d, st = d.state(), now = d.now(), { date, minute } = et(now), ses = session(date);
-  const prices = (p: any) => ({ ...p, target: targetPrice(cfg, p), stop: stopPrice(cfg, p), spot: st.lastSpot[p.symbol] ?? null });
+  const prices = (p: any) => ({ ...p, target: targetPrice(cfg, p), stop: stopPrice(cfg, p), lockAt: lockPrice(cfg, p), floor: floorPrice(cfg, p), spot: st.lastSpot[p.symbol] ?? null });
   const today = st.trades.filter((t) => t.date === st.date), x = exposure(st);
   return {
     now, date, clock: clock(minute), simulated: !!d.live.simulated, mode: cfg.mode,

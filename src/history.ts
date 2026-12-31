@@ -1,8 +1,9 @@
 // Track record from the journal. Fills can be corrected or reopened, so the last word on each trade wins.
+import { styles } from "./exits.ts";
 import type { Position, Trade } from "./types.ts";
 
 export interface Line { group: string; trades: number; winPct: number; total: number; avg: number; worst: number }
-export interface Record_ { paper: Line[]; real: Line[]; avgFillVsPlan: number | null }
+export interface Record_ { paper: Line[]; real: Line[]; styles: Line[]; entries: Line[]; avgFillVsPlan: number | null }
 
 function lines(xs: { strategy: string; pnl?: number }[]): Line[] {
   if (!xs.length) return [];
@@ -23,6 +24,9 @@ export function closedTrades(rows: any[]): Trade[] {
 }
 export function record(rows: any[]): Record_ {
   const paper = rows.filter((r) => r.event === "exit" && Number.isFinite(r.pnl)) as Position[], real = closedTrades(rows);
-  return { paper: lines(paper), real: lines(real),
+  const scored = rows.filter((r) => r.event === "style" && Number.isFinite(r.pnl)), done = Object.groupBy(scored, (r) => r.id) as Record<string, any[]>;
+  // An idea counts only once every exit style has finished with it. Otherwise quick wins would show up before slow losses.
+  const tests = scored.filter((r) => done[r.id].length === Object.keys(styles).length), split = (xs: any[], k: (x: any) => string) => lines(xs.map((x) => ({ strategy: k(x), pnl: x.pnl }))).slice(1);
+  return { paper: lines(paper), real: lines(real), styles: split(tests, (x) => x.style), entries: split(paper, (x) => (x.early ? "Early" : "Regular")),
     avgFillVsPlan: real.length ? real.reduce((s, t) => s + t.credit - t.plannedCredit, 0) / real.length : null };
 }

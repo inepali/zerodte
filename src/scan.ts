@@ -24,10 +24,10 @@ export async function scan(cfg: Config, provider: Provider, st: DayState, now: n
       const chain = new Chain((await provider.chain(s.symbol, date, now)).filter((q) => q.root === s.root), ses.close - minute), newest = chain.newestQuote();
       if (newest !== null && now - newest > cfg.data.maxQuoteAgeMin * 60_000) throw new Error("option quotes are stale or delayed");
       look.spot = chain.spot; look.expectedMove = chain.expectedMove;
-      const r = confirmed(bars, date);
-      if (!r) { look.read = "too early to read, needs the first 30 minutes"; continue; }
+      const r = confirmed(bars, date, cfg.entry.early.on);
+      if (!r) { look.read = "too early to read, needs more of today's bars"; continue; }
       look.reasons = r.reasons;
-      look.read = r.regime === "unclear" ? "no clear read" : r.regime === "range" ? "range day" : `trend ${r.regime}`;
+      look.read = r.regime === "unclear" ? "no clear read" : r.regime === "range" ? "range day" : `trend ${r.regime}${r.early ? " (early read)" : ""}`;
       const why = entryBlock(cfg, st, s.symbol, minute, ses.close, evs, now);
       if (why) look.blocks.push(why);
       if (out.vix !== null && out.vix > cfg.entry.maxVix) look.blocks.push(`VIX is over ${cfg.entry.maxVix}`);

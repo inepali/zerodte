@@ -22,6 +22,8 @@ export const config = {
 
   entry: {
     earliest: 10 * 60,           // 10:00 ET, once the opening range is complete
+    // Before the 30-minute range is done: trend trades only, and all five signals must agree.
+    early: { on: true, from: 9 * 60 + 50 },
     latest: 13 * 60 + 30,        // 13:30 ET
     minMinutesBeforeClose: 90,   // also protects 1pm half days
     maxVix: 35,
@@ -35,11 +37,12 @@ export const config = {
     maxTradesPerDay: 3,
     maxContracts: 1,
   },
-  exit: { takeProfitPct: 0.5, stopMultiple: 2, maxLossPct: 0.5, minutesBeforeClose: 30 }, // stop: 2x credit or half the max loss, whichever comes first
+  // lock: at takeProfitPct the profit is locked instead of taken. Close if it falls back to floorPct of the credit, or reaches maxPct.
+  exit: { takeProfitPct: 0.5, lock: { on: true, floorPct: 0.35, maxPct: 0.8 }, stopMultiple: 2, maxLossPct: 0.5, minutesBeforeClose: 30 }, // stop: 2x credit or half the max loss, whichever comes first
   fills: { slippage: 0.5, feePerLeg: 1.0 }, // slippage: 0 = mid, 1 = full bid/ask cross
   ticket: { goodForMin: 10, minCreditPct: 0.9, maxPerDay: 6 }, // leave it after this long, or below this share of the quoted credit. maxPerDay counts skipped ones too
   alerts: { remindMin: 3, blindMin: 2, blindRemindMin: 10 }, // for trades you really hold
-  plan: { at: 9 * 60 + 50, retryMin: 3 },
+  plan: { at: 9 * 60 + 40, retryMin: 3 },
   debrief: { minAfterClose: 15, latestAfterClose: 90, retryMin: 10, maxTries: 3 },
   data: { maxBarAgeMin: 12, maxQuoteAgeMin: 3 },
 

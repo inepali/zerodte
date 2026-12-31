@@ -42,7 +42,7 @@ export function recordFill({ cfg, st, now, journal }: Ctx, b: any): { trade: Tra
 
   const planned = old?.plannedCredit ?? base.credit, maxLossPerContract = (w - credit) * 100;
   const trade: Trade = { id: base.id, date: old?.date ?? st.date, symbol: base.symbol, strategy: base.strategy, legs, credit, plannedCredit: planned, width: w,
-    maxLossPerContract, contracts, enteredAt: old?.enteredAt ?? now, status: "open" };
+    maxLossPerContract, contracts, enteredAt: old?.enteredAt ?? now, status: "open", ...(base.early ? { early: true } : {}) };
   st.trades = [...st.trades.filter((t) => t.id !== trade.id), trade];
   if (idea?.ticket) idea.ticket.state = "taken";
 
@@ -69,7 +69,7 @@ export function recordClose({ cfg, st, now, journal }: Ctx, b: any): Trade {
 export function reopen({ st, now, journal }: Ctx, b: any): Trade {
   const t = find(st, b?.id);
   need(t.status === "closed", "That trade is still open.");
-  t.status = "open"; delete t.closedAt; delete t.debit; delete t.pnl; delete t.exit; delete t.mark;
+  t.status = "open"; delete t.closedAt; delete t.debit; delete t.pnl; delete t.exit; delete t.mark; delete t.peak; delete t.lockedAt;
   journal("trade_reopen", { id: t.id }, now);
   say(st, now, "desk", "monitor", `${t.symbol} ${t.strategy} was marked closed by mistake. Watch it again.`);
   return t;

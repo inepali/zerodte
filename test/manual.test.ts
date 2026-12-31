@@ -87,7 +87,7 @@ test("exit rules: butterfly stop is reachable; Fed and time exits", () => {
   const legs: any = [{ side: "sell", type: "put", strike: 100 }], fly: any = { strategy: "iron butterfly", credit: 16, width: 25, legs };
   assert.equal(stopPrice(config, fly), 20.5); assert.equal(stopPrice(config, { ...fly, credit: 2, width: 10 }), 4);
   const sp = { ...fly, strategy: "put credit spread", credit: 2, width: 10 }, sig = (cost: number, spot: number, min: number, ev: any[] = []) => exitSignal(config, sp, cost, spot, min, 960, ev)?.reason;
-  assert.equal(sig(1, 110, 700), "profit target hit"); assert.equal(sig(4, 110, 700), "stop loss hit"); assert.equal(sig(3, 100, 700), "short strike touched");
+  assert.equal(sig(1, 110, 700), undefined); assert.equal(sig(0.4, 110, 700), "profit target hit"); assert.equal(sig(4, 110, 700), "stop loss hit"); assert.equal(sig(3, 100, 700), "short strike touched");
   assert.equal(sig(2, 110, 930), "time exit"); assert.equal(sig(2, 110, 826, [{ name: "Fed decision", minute: 840 }]), "Fed decision coming up"); assert.equal(sig(2, 110, 700), undefined);
 });
 test("strategist: failed plan blocks and retries, a plan can only remove setups", async () => {
