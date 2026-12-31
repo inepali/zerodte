@@ -6,7 +6,7 @@ import { completed, confirmed } from "./regime.ts";
 import { entryBlock, lossBlock } from "./risk.ts";
 import { kind, packagePrice, pick } from "./strategy.ts";
 import { say, usd } from "./team.ts";
-import { profit } from "./trades.ts";
+import { feePerLeg, profit } from "./trades.ts";
 import type { Bar, Brain, DayState, Journal, Notify, Position, Proposal, Provider, Trade } from "./types.ts";
 
 export const newDay = (date: string): DayState => ({ date, positions: [], lastBar: {}, lastSpot: {}, cooldownUntil: {}, greeted: false,
@@ -43,7 +43,7 @@ async function watchChain(d: Deps, st: DayState, s: SymbolCfg, date: string, now
   return loadChain(d, st, s, date, now, minutesLeft, strikes);
 }
 
-const net = (d: Deps, p: Position, cost: number) => (p.credit - cost) * 100 * p.contracts - p.legs.length * 2 * d.cfg.fills.feePerLeg * p.contracts;
+const net = (d: Deps, p: Position, cost: number) => (p.credit - cost) * 100 * p.contracts - p.legs.length * 2 * feePerLeg(d.cfg, p.symbol) * p.contracts;
 const testing = (p: Position) => Object.values(p.tests ?? {}).some((t) => !t.reason);
 function closeTest(d: Deps, p: Position, style: string, cost: number, reason: string, now: number) {
   const t = p.tests![style]; t.reason = reason; t.pnl = net(d, p, cost);

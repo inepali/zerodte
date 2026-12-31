@@ -39,7 +39,9 @@ export const config = {
   },
   // lock: at takeProfitPct the profit is locked instead of taken. Close if it falls back to floorPct of the credit, or reaches maxPct.
   exit: { takeProfitPct: 0.5, lock: { on: true, floorPct: 0.35, maxPct: 0.8 }, stopMultiple: 2, maxLossPct: 0.5, minutesBeforeClose: 30 }, // stop: 2x credit or half the max loss, whichever comes first
-  fills: { slippage: 0.5, feePerLeg: 1.0 }, // slippage: 0 = mid, 1 = full bid/ask cross
+  // slippage: 0 = mid, 1 = full bid/ask cross. feePerLeg: dollars per contract, each way, from Robinhood's fee page.
+  // SPX: $0.50 contract fee ($0.35 with Gold) + $0.50 to $0.59 exchange + $0.04 regulatory. SPY and QQQ: $0.04 regulatory only.
+  fills: { slippage: 0.5, feePerLeg: { SPX: 1.1, SPY: 0.04, QQQ: 0.04 } as Record<string, number> },
   closeButton: true, // Close now on the dashboard sends a real order to buy the spread back. Nothing can open a trade.
   ticket: { goodForMin: 10, minCreditPct: 0.9, maxPerDay: 6 }, // leave it after this long, or below this share of the quoted credit. maxPerDay counts skipped ones too
   alerts: { remindMin: 3, blindMin: 2, blindRemindMin: 10 }, // for trades you really hold

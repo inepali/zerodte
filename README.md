@@ -115,7 +115,7 @@ Limits: ranges and stops see one price per minute; expiration uses the implied 1
 - Finding ideas and watching trades run as separate loops, so waiting on Claude never delays an exit call.
 - The stop's second half exists for butterflies: their credit is usually over half the width, so 2x credit could never be reached.
 - `mode: "paper"` in `src/config.ts` goes back to paper tracking with an alert each way.
-- Fees are an estimate ($1 per leg each way, `feePerLeg`). Set it to what Robinhood charges you; it decides whether small SPY and QQQ spreads are worth it.
+- Fees are an estimate, per leg each way: $1.10 for SPX, $0.04 for SPY and QQQ (`feePerLeg`). With Robinhood Gold, SPX is about $0.95.
 - Claude cannot pick strikes, size, or create a trade. It can only add caution or block. If a Claude call fails, new ideas are blocked.
 - SPX spot comes from put-call parity on live options, because index feeds can be 15 minutes late.
 - Deltas are computed here from live quotes; vendor Greeks update too slowly for 0DTE.

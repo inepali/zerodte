@@ -9,9 +9,11 @@ const find = (st: DayState, id: unknown): Trade => { const t = st.trades.find((x
 const idle = (t: Trade) => need(!t.closing || !["sending", "working", "unknown"].includes(t.closing.state), "A close order may still be working. Cancel it, or check Robinhood first.");
 export interface Ctx { cfg: Config; st: DayState; now: number; journal: Journal }
 
+/** An unlisted symbol gets the highest fee, so profit is never overstated. */
+export const feePerLeg = (cfg: Config, symbol: string) => cfg.fills.feePerLeg[symbol] ?? Math.max(...Object.values(cfg.fills.feePerLeg));
 /** Net profit in dollars. A trade that expires worthless has no closing fees. */
-export function profit(cfg: Config, t: Pick<Trade, "credit" | "contracts" | "legs">, debit: number, closing = true): number {
-  return ((t.credit - debit) * 100 - t.legs.length * (closing ? 2 : 1) * cfg.fills.feePerLeg) * t.contracts;
+export function profit(cfg: Config, t: Pick<Trade, "symbol" | "credit" | "contracts" | "legs">, debit: number, closing = true): number {
+  return ((t.credit - debit) * 100 - t.legs.length * (closing ? 2 : 1) * feePerLeg(cfg, t.symbol)) * t.contracts;
 }
 
 function width(legs: Leg[]): number {

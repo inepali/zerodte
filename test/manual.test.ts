@@ -9,7 +9,7 @@ import { record } from "../src/history.ts";
 import { entryBlock, exposure, lossBlock } from "../src/risk.ts";
 import { listen, snapshot, type ServerDeps } from "../src/server.ts";
 import { sim, SIM_DATE, SIM_OPEN, type Scenario } from "../src/sim.ts";
-import { hold, InputError, pass, recordClose, recordFill, removeTrade, reopen } from "../src/trades.ts";
+import { feePerLeg, hold, InputError, pass, profit, recordClose, recordFill, removeTrade, reopen } from "../src/trades.ts";
 import type { Brain, Provider } from "../src/types.ts";
 
 const M = 60_000;
@@ -73,7 +73,7 @@ test("undo close, remove, pass; the record uses the last word", async () => {
   recordClose(x.ctx(), { id: p.id, debit: 1 }); assert.throws(() => take(x, p), InputError);
   reopen(x.ctx(), { id: p.id }); assert.equal(record(x.rows).real.length, 0);
   recordClose(x.ctx(), { id: p.id, debit: 0 }); const r = record(x.rows).real[0];
-  assert.equal(r.trades, 1); assert.equal(r.total, Math.round(p.credit * 100 - 2)); // expired: opening fees only
+  assert.equal(r.trades, 1); assert.equal(r.total, Math.round(p.credit * 100 - 2 * feePerLeg(config, p.symbol))); // expired: opening fees only
   reopen(x.ctx(), { id: p.id }); removeTrade(x.ctx(), { id: p.id }); assert.equal(x.st.trades.length, 0); assert.equal(record(x.rows).real.length, 0);
   await x.until(() => live(x)); const q = live(x)!, before = exposure(x.st).count; pass(x.ctx(), { id: q.id }); assert.equal(exposure(x.st).count, before - 1);
   assert.throws(() => pass(x.ctx(), { id: q.id }), InputError);
@@ -136,4 +136,8 @@ test("server: records fills; blocks other sites, other hosts and missing passwor
     const cookie = (await login("a-long-test-value")).headers["set-cookie"][0].split(";")[0]; assert.equal((await http(q, "/api/state", { headers: { cookie } })).code, 200);
     for (let k = 0; k < 5; k++) await login("nope"); assert.equal((await login("a-long-test-value")).code, 429);
   } finally { b.close(); }
+});
+test("profit uses each symbol's own fee", () => {
+  const legs = [{}, {}] as any, at = (symbol: string) => profit(config, { symbol, credit: 1.9, contracts: 1, legs }, 1.02);
+  assert.equal(at("SPY").toFixed(2), "87.84"); assert.equal(at("QQQ").toFixed(2), "87.84"); assert.equal(at("SPX").toFixed(2), "83.60");
 });
