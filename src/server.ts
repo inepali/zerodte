@@ -14,7 +14,7 @@ import { hold, InputError, pass, recordClose, recordFill, removeTrade, reopen, t
 import type { DayState, Journal } from "./types.ts";
 
 export interface Live { lastMonitor: number; lastSeek: number; errors: string[]; simulated?: boolean }
-export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; scan?: () => Promise<Scan>; closer?: Closer; signIn?: { start(): Promise<string>; finish(address: unknown): Promise<void> }; signedIn?: () => boolean; trustProxy?: boolean; password?: string }
+export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; scan?: () => Promise<Scan>; closer?: Closer; autoRecord?: boolean; signIn?: { start(): Promise<string>; finish(address: unknown): Promise<void> }; signedIn?: () => boolean; trustProxy?: boolean; password?: string }
 
 const actions: Record<string, (c: Ctx, b: any) => unknown> = {
   "/api/fill": (c, b) => ({ warnings: recordFill(c, b).warnings }), "/api/close": recordClose, "/api/reopen": reopen,
@@ -26,7 +26,7 @@ export function snapshot(d: ServerDeps) {
   const prices = (p: any) => ({ ...p, target: targetPrice(cfg, p), stop: stopPrice(cfg, p), lockAt: lockPrice(cfg, p), floor: floorPrice(cfg, p), spot: st.lastSpot[p.symbol] ?? null });
   const today = st.trades.filter((t) => t.date === st.date), x = exposure(st);
   return {
-    now, date, clock: clock(minute), simulated: !!d.live.simulated, canClose: !!d.closer, signedIn: d.signedIn?.() ?? true, mode: cfg.mode,
+    now, date, clock: clock(minute), simulated: !!d.live.simulated, canClose: !!d.closer, autoRecord: !!d.autoRecord, signedIn: d.signedIn?.() ?? true, mode: cfg.mode,
     market: !ses ? "closed today" : minute < ses.open ? "opens 9:30" : minute < ses.close ? "open" : "closed",
     outBy: ses ? clock(ses.close - cfg.exit.minutesBeforeClose) : null,
     // A frozen loop must be visible: nothing else would tell you the exits have stopped.

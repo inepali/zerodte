@@ -4,7 +4,7 @@ import { config } from "./config.ts";
 import { fileStore, MCP_URL, SignInNeeded, tokenSource, type Store } from "./robinhood-auth.ts";
 import type { Bar, OptQuote, OptType, Provider } from "./types.ts";
 
-export const READ_TOOLS = ["get_equity_historicals", "get_indexes", "get_index_quotes", "get_option_chains", "get_option_instruments", "get_option_quotes",
+export const READ_TOOLS = ["get_equity_historicals", "get_indexes", "get_index_quotes", "get_index_historicals", "get_option_historicals", "get_option_chains", "get_option_instruments", "get_option_quotes",
   "get_accounts", "get_option_positions", "get_option_orders", "get_trade_approval_setting", "review_option_order" /* a dry run */] as const;
 type Tool = (typeof READ_TOOLS)[number];
 const PROTOCOL = "2025-06-18", PER_QUOTE_CALL = 20, MAX_PAGES = 30, BAND = 0.03, NEAR = 9 /* strikes, when only watching */;

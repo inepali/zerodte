@@ -1,5 +1,6 @@
 // The one place that can send an order, and only one kind: buying back a spread you already hold.
 // Every order is checked against your real positions first, and refused if it could open anything.
+import type { Placed } from "./fills.ts";
 import type { Leg, OptType, Trade } from "./types.ts";
 
 export class Refused extends Error {}
@@ -14,6 +15,8 @@ export interface Broker {
   /** Looks for an order whose sending was never confirmed. */
   find(t: Trade, since: number): Promise<string | null>;
   cancel(t: Trade, id: string): Promise<void>;
+  /** Every option order lately placed in your accounts that can trade spreads. Reads only. */
+  placed?(date: string): Promise<Placed[]>;
 }
 const num = (x: unknown) => (x === null || x === undefined || x === "" ? NaN : Number(x));
 const DONE = ["filled", "cancelled", "canceled", "rejected", "failed", "voided", "expired"];
@@ -56,11 +59,27 @@ export function robinhoodBroker(w: Wire, roots: Record<string, string>): Broker 
     throw new Error(`Robinhood ${tool}: too many pages`);
   }
   const sameLeg = (r: any, l: Leg, t: Trade) => r.option_type === l.type && num(r.strike_price) === l.strike && r.expiration_date === t.date;
-  const touches = (o: any, t: Trade) => o.chain_symbol === roots[t.symbol] && (o.legs ?? []).some((r: any) => t.legs.some((l) => sameLeg(r, l, t)));
-  const closes = (o: any, t: Trade) => o.chain_symbol === roots[t.symbol] && o.legs?.length === t.legs.length && t.legs.every((l) => o.legs.some((r: any) => sameLeg(r, l, t) && r.side === opposite(l)));
+  const chain = (o: any, t: Trade) => o.chain_symbol === roots[t.symbol] || o.chain_symbol === t.symbol; // Robinhood names the chain by its root or by its underlying
+  const touches = (o: any, t: Trade) => chain(o, t) && (o.legs ?? []).some((r: any) => t.legs.some((l) => sameLeg(r, l, t)));
+  const closes = (o: any, t: Trade) => chain(o, t) && o.legs?.length === t.legs.length && t.legs.every((l) => o.legs.some((r: any) => sameLeg(r, l, t) && r.side === opposite(l)));
   const recent = async (t: Trade, since: number) => pages("get_option_orders", { account_number: await tradable(), created_at_gte: new Date(since).toISOString() }, "orders");
 
+  const seen = new Map<string, Placed>(), skip = new Set<string>(); let seenFor = "", mine: { at: number; xs: any[] } | null = null;
   return {
+    async placed(date) {
+      if (seenFor !== date) { seen.clear(); skip.clear(); }
+      if (!mine || w.now() - mine.at > 3_600_000) mine = { at: w.now(), xs: list("get_accounts", await w.read("get_accounts", {}), "accounts").filter((a) => !a.deactivated && (a.agentic_allowed === true || a.option_level === "option_level_3")) };
+      // The first look goes back a few days, for a spread opened earlier that expires today.
+      const from = Date.parse(`${date}T00:00:00Z`) - (seenFor === date ? 0 : 5 * 86_400_000);
+      for (const a of mine.xs) {
+        const n = String(a.account_number);
+        if (skip.has(n)) continue;
+        try { for (const o of await pages("get_option_orders", { account_number: n, created_at_gte: new Date(from).toISOString() }, "orders")) seen.set(o.id, { order: o, agentic: a.agentic_allowed === true }); }
+        catch (e) { if (!(e instanceof Refused)) throw e; skip.add(n); console.error(`Orders in one account can't be read, so its fills need typing in: ${e.message}`); }
+      }
+      seenFor = date;
+      return [...seen.values()];
+    },
     async quote(t) {
       const acct = await tradable(), all = await w.contracts(t.symbol, t.date);
       const found = t.legs.map((l) => all.find((c) => c.root === roots[t.symbol] && c.type === l.type && c.strike === l.strike));

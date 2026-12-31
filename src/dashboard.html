@@ -131,7 +131,9 @@ function closeBox(t) {
     offer.alerts.map((a) => el("div", { className: "banner warnb" }, el("p", {}, a))),
     el("div", { className: "row" }, btn(`Send: buy back ${t.contracts} for ${px(offer.price)} or less`, () => sendClose(t), true), btn("Don't", () => { offer = null; draw(); })));
 }
-const closeNow = (t) => S.canClose ? btn("Close now", () => priceClose(t), true) : null;
+// Robinhood lets the bot trade only in the Agentic account, so elsewhere the button would always be refused.
+const closeNow = (t) => S.canClose && t.agentic !== false ? btn("Close now", () => priceClose(t), true) : null;
+const elsewhere = (t) => t.agentic === false && t.status === "open" ? el("p", { className: "dim" }, "In your regular account. Close it in Robinhood and it's recorded here by itself.") : null;
 const note = (t) => t.closing?.state === "ended" && t.closing.note ? el("div", { className: "banner warnb" }, el("p", {}, t.closing.note)) : null;
 const strikes = (p) => p.legs.map((l) => `${l.side === "sell" ? "Sell" : "Buy"} ${l.strike} ${l.type}`).join(", ");
 function step(kind, word, ...kids) { return el("div", { className: "step " + kind }, el("div", { className: "word" }, word), ...kids); }
@@ -159,15 +161,15 @@ function simpleTrade(t) {
   const money = el("div", { className: "big num " + sign(t.pnl) }, t.pnl == null ? "\u2013" : usd(t.pnl) + pct(t)), name = el("p", { className: "dim num" }, `${t.symbol} ${t.strategy}, ${t.contracts} at ${px(t.credit)}`);
   const buttons = openForm === t.id + "c" ? closeForm(t) : box ?? el("div", { className: "row" }, past ? null : closeNow(t), btn("I closed it myself", show(t.id + "c")), call && !past ? btn("Hold", () => post("/api/hold", { id: t.id })) : null);
   if (past) return step("close", "RECORD", el("p", {}, `The market is closed. Check Robinhood${t.symbol === "SPX" ? "" : ", including for assigned shares"}, then enter how this ended.`), name, buttons);
-  if (call) return step("close", "CLOSE", el("p", {}, cap(t.exit.reason) + "."), money, name, note(t), buttons);
+  if (call) return step("close", "CLOSE", el("p", {}, cap(t.exit.reason) + "."), money, name, note(t), elsewhere(t), buttons);
   const why = t.blindSince ? "No live price right now. Watch this one in Robinhood." : t.exit?.held ? "You chose to hold. A more urgent reason will still call you." : t.lockedAt ? `Profit locked. You'll be told to close if it slips to about ${usd(((t.credit - t.floor) * 100) * t.contracts)}, before fees.` : `Nothing to do. You'll be told when to close, by ${S.outBy} ET at the latest.`;
-  return step("wait", "WAIT", el("p", {}, why), money, name, note(t), buttons);
+  return step("wait", "WAIT", el("p", {}, why), money, name, note(t), elsewhere(t), buttons);
 }
 function simpleTicket(p) {
   const k = p.ticket;
   return isLow(p) ? step("wait", "WAIT", el("p", {}, `The ${p.symbol} credit dropped to ${px(k.nowCredit)}. Skip it unless it's back above ${px(k.minCredit)} by ${at(k.until)}.`), el("div", { className: "row" }, btn("Skip it", () => post("/api/pass", { id: p.id }))))
     : step("enter", "ENTER", el("p", {}, el("b", {}, `${p.symbol} ${p.strategy}`), `, ${p.contracts} contract(s), expires today.${p.early ? " Early entry." : ""}`), el("div", { className: "num", style: "font-size:20px;font-weight:600" }, strikes(p)),
-      el("p", { className: "num" }, `Place it in Robinhood by ${at(k.until)} for ${px(k.minCredit)} or more. You can lose ${usd(p.maxLossPerContract * p.contracts)}.`),
+      el("p", { className: "num" }, `Place it in Robinhood by ${at(k.until)} for ${px(k.minCredit)} or more. You can lose ${usd(p.maxLossPerContract * p.contracts)}.`), S.autoRecord ? el("p", { className: "dim" }, "Your fill is picked up by itself, usually within 15 seconds.") : null,
       openForm === p.id ? quickFill(p) : el("div", { className: "row" }, btn("I placed it", show(p.id), true), btn("Skip", () => post("/api/pass", { id: p.id }))));
 }
 function simpleView(s, open) {
@@ -187,7 +189,7 @@ function tradeCard(t) {
     t.blindSince && !past ? el("div", { className: "banner warnb" }, "No live price", el("p", {}, "Exit calls are off until it returns. Watch this in Robinhood.")) : null,
     el("div", {}, el("div", { className: "head" }, tag(tradeWord(t)), el("h3", {}, title)), el("p", { className: "dim num" }, `${t.contracts} contract(s) at ${px(t.credit)}, ${at(t.enteredAt)}`)),
     past ? null : el("div", { className: "facts" }, fact("if closed now", t.pnl == null ? "–" : usd(t.pnl), sign(t.pnl)), t.pnl == null ? null : fact("of credit kept", pct(t).slice(2, -1), sign(t.pnl)), fact("price now", px(t.mark)), t.lockedAt ? fact("profit floor", px(t.floor)) : t.lockAt != null ? fact("locks at", px(t.lockAt)) : null, fact("take profit", px(t.target)), fact("stop", px(t.stop)), fact("out by, ET", S.outBy), fact(t.symbol + " now", px(t.spot))),
-    legs(t), note(t),
+    legs(t), note(t), past ? null : elsewhere(t),
     openForm === key + "c" ? closeForm(t) : openForm === key + "e" ? fillForm(t, t) : (!past && closeBox(t)) || el("div", { className: "row" }, past ? null : closeNow(t), btn(S.canClose ? "I closed it myself" : "I closed it", show(key + "c"), !S.canClose || past), t.exit && !t.exit.held && !past ? btn("Hold, stop reminding", () => post("/api/hold", { id: t.id })) : null, btn("Fix my fill", show(key + "e"))));
 }
 function ticketCard(p) {

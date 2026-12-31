@@ -29,6 +29,8 @@ export interface Trade {
   enteredAt: number; status: "open" | "closed"; early?: boolean; peak?: number; lockedAt?: number;
   mark?: number; markedAt?: number; pnl?: number; // open: if closed now. closed: final
   exit?: { reason: string; rank: number; at: number; alertedAt: number; held?: boolean };
+  /** From Robinhood's own records: the opening order, whether this bot may trade in that account, and contracts already bought back. */
+  rh?: string; agentic?: boolean; boughtBack?: number;
   blindSince?: number; blindAlertAt?: number; askedForResult?: boolean;
   closedAt?: number; debit?: number;
   /** A close order sent from here. unknown: no answer, so it may or may not be in. */

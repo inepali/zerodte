@@ -11,6 +11,7 @@
     "check": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/check.ts",
     "try": "node src/try.ts",
     "demo": "node src/demo.ts",
+    "past": "node src/past.ts",
     "now": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/now.ts",
     "report": "node --disable-warning=ExperimentalWarning src/report.ts",
     "download": "node src/backtest/download.ts",

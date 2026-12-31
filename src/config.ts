@@ -42,6 +42,7 @@ export const config = {
   // slippage: 0 = mid, 1 = full bid/ask cross. feePerLeg: dollars per contract, each way, from Robinhood's fee page.
   // SPX: $0.50 contract fee ($0.35 with Gold) + $0.50 to $0.59 exchange + $0.04 regulatory. SPY and QQQ: $0.04 regulatory only.
   fills: { slippage: 0.5, feePerLeg: { SPX: 1.1, SPY: 0.04, QQQ: 0.04 } as Record<string, number> },
+  autoRecord: true, // reads your Robinhood orders every fillSeconds and records opens and closes of SPX, SPY and QQQ credit spreads
   closeButton: true, // Close now on the dashboard sends a real order to buy the spread back. Nothing can open a trade.
   ticket: { goodForMin: 10, minCreditPct: 0.9, maxPerDay: 6 }, // leave it after this long, or below this share of the quoted credit. maxPerDay counts skipped ones too
   alerts: { remindMin: 3, blindMin: 2, blindRemindMin: 10 }, // for trades you really hold
@@ -59,6 +60,7 @@ export const config = {
     ],
   },
   loopSeconds: 60,        // looking for new ideas
+  fillSeconds: 15,
   monitorSeconds: 5,      // watching what is open. Uses no Claude; slows to 15 while Robinhood limits requests
 };
 export type Config = typeof config;

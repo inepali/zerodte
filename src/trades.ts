@@ -30,9 +30,12 @@ function width(legs: Leg[]): number {
   return w;
 }
 
+export const sameSpread = (a: Leg[], b: Leg[]) => a.length === b.length && a.every((x) => b.some((y) => x.side === y.side && x.type === y.type && x.strike === y.strike));
+/** What Robinhood's records add to a fill. found is set when no ticket led to it. */
+export interface Link { rh: string; agentic: boolean; at: number; found?: Pick<Trade, "symbol" | "strategy" | "legs" | "credit"> }
 /** Records your opening fill, or corrects one still open. */
-export function recordFill({ cfg, st, now, journal }: Ctx, b: any): { trade: Trade; warnings: string[] } {
-  const idea = st.positions.find((p) => p.id === b?.id), old = st.trades.find((t) => t.id === b?.id), base = old ?? idea;
+export function recordFill({ cfg, st, now, journal }: Ctx, b: any, link?: Link): { trade: Trade; warnings: string[] } {
+  const idea = st.positions.find((p) => p.id === b?.id), old = st.trades.find((t) => t.id === b?.id), base: (NonNullable<Link["found"]> & { id: string; early?: boolean }) | undefined = old ?? idea ?? (link?.found && { ...link.found, id: String(b.id) });
   if (!base) throw new InputError("That ticket isn't on file.");
   need(old?.status !== "closed", "That trade is already closed. Reopen it first.");
   if (old) idle(old);
@@ -46,7 +49,7 @@ export function recordFill({ cfg, st, now, journal }: Ctx, b: any): { trade: Tra
 
   const planned = old?.plannedCredit ?? base.credit, maxLossPerContract = (w - credit) * 100;
   const trade: Trade = { id: base.id, date: old?.date ?? st.date, symbol: base.symbol, strategy: base.strategy, legs, credit, plannedCredit: planned, width: w,
-    maxLossPerContract, contracts, enteredAt: old?.enteredAt ?? now, status: "open", ...(base.early ? { early: true } : {}) };
+    maxLossPerContract, contracts, enteredAt: link?.at ?? old?.enteredAt ?? now, status: "open", ...(link ? { rh: link.rh, agentic: link.agentic } : old?.rh ? { rh: old.rh, agentic: old.agentic } : {}), ...(base.early ? { early: true } : {}) };
   st.trades = [...st.trades.filter((t) => t.id !== trade.id), trade];
   if (idea?.ticket) idea.ticket.state = "taken";
 

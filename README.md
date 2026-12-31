@@ -25,6 +25,14 @@ Every hand-off is kept and shown on the dashboard.
 
 The dashboard opens in a simple view with one word at a time: ENTER, WAIT or CLOSE. **Details** shows everything, with the same word at the top and on each trade and ticket.
 
+## Your fills
+
+The bot reads your Robinhood orders every 15 seconds and records them: opens, closes, and adding to a spread, at your real prices. It covers SPX, SPY and QQQ credit spreads, condors and butterflies expiring today that were placed as one order, in any of your accounts with options level 3, with or without a ticket from the bot. It only reads.
+
+Still by hand: spreads built or closed one leg at a time, and one that expires (enter 0 if it was worthless). `autoRecord: false` turns this off.
+
+`npm run past` checks how far back Robinhood's same-day option prices go, which decides whether the rules can be backtested without buying data.
+
 ## Close now
 
 - **It can only close.** Every order is checked right before sending: closing legs only, same-day limit, never an open. There is no button for opening a trade.

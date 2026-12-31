@@ -4,6 +4,7 @@ import type { Broker } from "./broker.ts";
 import { et, session } from "./calendar.ts";
 import { config } from "./config.ts";
 import { manage, seek } from "./engine.ts";
+import { apply, rounds } from "./fills.ts";
 import { db, history, journal, loadState, nightly, ntfy, saveState } from "./io.ts";
 import { listen, type Live } from "./server.ts";
 import { scan, scanner } from "./scan.ts";
@@ -30,7 +31,7 @@ const errs: Record<string, string[]> = {};
 
 const broker = (provider as { broker?: Broker }).broker;
 const closing = config.closeButton && broker ? closer(broker, () => ({ cfg: config, st: state, now: Date.now(), journal }), () => saveState(state), notify) : undefined;
-await listen({ closer: closing, signedIn, signIn: provider.expiresAt ? webSignIn(fileStore()) : undefined, trustProxy: TRUST_PROXY === "1", cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal, history, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
+await listen({ closer: closing, autoRecord: config.autoRecord && !!broker?.placed, signedIn, signIn: provider.expiresAt ? webSignIn(fileStore()) : undefined, trustProxy: TRUST_PROXY === "1", cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal, history, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
 console.log(`Dashboard: ${DASHBOARD_URL || `http://localhost:${Number(PORT) || 8787}`}`);
 
 /** Two loops, so waiting on Claude for a new idea never delays an exit call. */
@@ -64,6 +65,21 @@ loop("monitor", config.monitorSeconds, (now) => manage(deps, state, now), (now) 
   if (HEARTBEAT_URL && now - beat > 60_000) { beat = now; fetch(HEARTBEAT_URL, { signal: AbortSignal.timeout(8_000) }).catch((e) => console.error(`heartbeat: ${e}`)); }
 });
 loop("seek", config.loopSeconds, (now) => seek(deps, state, now), (now) => { live.lastSeek = now; });
+// What you did in Robinhood, picked up from its own order records.
+if (config.autoRecord && config.mode === "manual" && broker?.placed) void (async () => {
+  const roots = Object.fromEntries(config.symbols.map((s) => [s.symbol, s.root])); let bad = 0;
+  for (;;) {
+    try {
+      const { date, minute } = et(Date.now()), ses = session(date);
+      if (ses && minute >= ses.open && minute < ses.close + 20 && signedIn()) {
+        const found = rounds(await broker.placed!(date), date, roots), now = Date.now();
+        if (state.date === date) { const news = apply({ cfg: config, st: state, now, journal }, found); saveState(state); if (news.length) await notify("Recorded from Robinhood", news.join("\n"), 3); }
+      }
+      bad = 0; errs.fills = [];
+    } catch (e) { console.error(`fills: ${e instanceof Error ? e.message : e}`); if (++bad >= 4) errs.fills = ["Can't read your Robinhood orders, so record fills yourself for now"]; }
+    await new Promise((r) => setTimeout(r, config.fillSeconds * 1000));
+  }
+})();
 // A sent close is followed closely, on its own, until Robinhood says how it ended.
 if (closing) void (async () => { for (;;) { if (closing.busy()) await closing.follow(); await new Promise((r) => setTimeout(r, 2000)); } })();
 // If the watching loop ever hangs, stop: Docker starts it again and the day's state is on disk.
