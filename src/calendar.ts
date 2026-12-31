@@ -19,6 +19,12 @@ export function et(ms: number): { date: string; minute: number; weekday: string 
   const p = Object.fromEntries(fmt.formatToParts(ms).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, minute: Number(p.hour) * 60 + Number(p.minute), weekday: p.weekday };
 }
+/** "2026-12-31T10:42" in New York, as a time. NaN when it isn't one. */
+export function fromEt(s: string): number {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(s)) return NaN;
+  for (const zone of ["-05:00", "-04:00"]) { const ms = Date.parse(`${s}:00${zone}`), t = et(ms || 0); if (ms && t.date === s.slice(0, 10) && t.minute === Number(s.slice(11, 13)) * 60 + Number(s.slice(14))) return ms; }
+  return NaN;
+}
 export function clock(minute: number): string {
   return `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`;
 }

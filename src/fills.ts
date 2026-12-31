@@ -46,6 +46,7 @@ const cents = (x: number) => Math.round(x * 1e4) / 1e4, waiting = (t: Trade) => 
 export function apply(ctx: Ctx, list: Round[]): string[] {
   const { st, cfg, now, journal } = ctx, news: string[] = [];
   for (const r of list) {
+    if (st.ignored?.includes(r.id)) continue;
     const name = `${r.symbol} ${r.strategy}`, link = { rh: r.id, agentic: r.agentic, at: r.openedAt };
     try {
       const mine = (t: Trade) => t.date === st.date && t.symbol === r.symbol && sameSpread(t.legs, r.legs);
@@ -66,7 +67,7 @@ export function apply(ctx: Ctx, list: Round[]): string[] {
         if (waiting(t) && t.closing!.state !== "unknown") continue; // Close now is following this order itself
         recordClose(ctx, { id: t.id, debit }, r.closedAt);
         news.push(`${name} closed at ${debit.toFixed(2)}. Result about ${t.pnl! < 0 ? "-" : ""}$${Math.abs(t.pnl!).toFixed(0)}.`);
-      } else if (Math.abs((t.debit ?? 0) - debit) > 0.0001) { t.debit = t.mark = debit; t.pnl = profit(cfg, t, debit, debit > 0); journal("trade_close", t, now); }
+      } else if (!t.edited && Math.abs((t.debit ?? 0) - debit) > 0.0001) { t.debit = t.mark = debit; t.pnl = profit(cfg, t, debit, debit > 0); journal("trade_close", t, now); }
     } catch (e) { if (!(e instanceof InputError)) throw e; console.error(`${name} from Robinhood wasn't recorded: ${e.message}`); }
   }
   return news;

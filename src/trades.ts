@@ -1,4 +1,5 @@
 // What you tell the bot about trades you placed by hand. It records what happened, so it warns about broken limits but never refuses a real fill.
+import { et, fromEt } from "./calendar.ts";
 import type { Config } from "./config.ts";
 import { say, usd } from "./team.ts";
 import type { DayState, Journal, Leg, OptType, Trade } from "./types.ts";
@@ -108,4 +109,47 @@ export function hold({ st, now, journal }: Ctx, b: any) {
   t.exit!.held = true;
   journal("trade_hold", { id: t.id, reason: t.exit!.reason }, now);
   say(st, now, "desk", "monitor", `Holding ${t.symbol} through "${t.exit!.reason}".`);
+}
+
+/** Changes a closed trade from any day. The journal is only ever added to, so what it said before stays on file. */
+export function editTrade({ st, now, journal }: Ctx, b: any, closed: Trade[]): Trade {
+  const from = st.trades.find((x) => x.id === b?.id) ?? closed.find((x) => x.id === b?.id);
+  if (!from) throw new InputError("That trade isn't in the log.");
+  need(from.status === "closed", "That trade is still open. Change it on the dashboard with Fix my fill.");
+  const { event: _e, at: _a, ...t } = structuredClone(from) as Trade & { event?: string; at?: string }, number = (x: unknown) => (x === "" || x == null ? NaN : Number(x));
+  const credit = number(b.entry), debit = number(b.exit), contracts = number(b.contracts), fees = number(b.fees), strikes: unknown[] = Array.isArray(b.strikes) ? b.strikes : [];
+  need(Number.isInteger(contracts) && contracts >= 1 && contracts <= 100, "Contracts must be a whole number from 1 to 100.");
+  need(strikes.length === t.legs.length && strikes.every((k) => number(k) > 0), "Every leg needs a strike.");
+  t.legs = t.legs.map((l, i) => ({ ...l, strike: Number(strikes[i]) }));
+  const w = width(t.legs);
+  need(credit > 0 && credit < w, `Entry must be above 0 and below the ${w}-point width.`);
+  need(debit >= 0 && debit <= w * 1.2, "Exit must be the price per share you paid to close. Use 0 if it expired worthless.");
+  need(fees >= 0 && fees <= 50 * contracts * t.legs.length, "Fees must be the total in dollars, like 0.16.");
+  // The form shows minutes, so a time left alone keeps its seconds.
+  const time = (s: unknown, was: number | undefined, what: string) => { const ms = fromEt(String(s ?? "")); need(Number.isFinite(ms), `Enter the date and time you ${what}.`); return was && Math.floor(was / 60_000) === Math.floor(ms / 60_000) ? was : ms; };
+  const enteredAt = time(b.opened, t.enteredAt, "got in"), closedAt = debit === 0 && !b.closed ? t.closedAt : time(b.closed, t.closedAt, "got out");
+  need(enteredAt <= now && (closedAt ?? 0) <= now, "That time is in the future.");
+  need(closedAt == null || closedAt >= enteredAt, "You can't get out before you got in.");
+  if (et(enteredAt).date !== et(t.enteredAt).date) t.date = et(enteredAt).date;
+  const memo = String(b.note ?? "").trim(); need(memo.length <= 500, "Keep the note under 500 characters.");
+  Object.assign(t, { credit, debit, mark: debit, contracts, width: w, maxLossPerContract: (w - credit) * 100, enteredAt, closedAt, pnl: (credit - debit) * 100 * contracts - fees, memo, edited: true });
+  journal("trade_close", t, now);
+  st.trades = st.trades.map((x) => (x.id === t.id ? t : x));
+  return t;
+}
+/** Takes a closed trade out of the log and the totals. Returns it, so it can be put back. */
+export function deleteTrade({ st, now, journal }: Ctx, b: any, closed: Trade[]): { trade: Trade; today: boolean } {
+  const here = st.trades.find((x) => x.id === b?.id), trade = here ?? closed.find((x) => x.id === b?.id);
+  if (!trade) throw new InputError("That trade isn't in the log.");
+  need(trade.status === "closed", "That trade is still open. Close it first.");
+  journal("trade_remove", { id: trade.id }, now);
+  st.trades = st.trades.filter((x) => x.id !== trade.id);
+  if (trade.rh) st.ignored = [...(st.ignored ?? []), trade.rh];
+  return { trade, today: !!here };
+}
+export function restoreTrade({ st, now, journal }: Ctx, was: { trade: Trade; today: boolean }) {
+  const { event: _e, at: _a, ...t } = structuredClone(was.trade) as Trade & { event?: string; at?: string };
+  journal("trade_close", t, now);
+  if (was.today) st.trades = [...st.trades.filter((x) => x.id !== t.id), t];
+  if (t.rh) st.ignored = (st.ignored ?? []).filter((x) => x !== t.rh);
 }

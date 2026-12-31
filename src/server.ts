@@ -12,7 +12,7 @@ import { csv, logRows } from "./log.ts";
 import { exposure } from "./risk.ts";
 import type { Scan } from "./scan.ts";
 import { TEAM } from "./team.ts";
-import { hold, InputError, pass, recordClose, recordFill, removeTrade, reopen, type Ctx } from "./trades.ts";
+import { deleteTrade, editTrade, hold, InputError, pass, recordClose, recordFill, removeTrade, reopen, restoreTrade, type Ctx } from "./trades.ts";
 import type { DayState, Journal, Trade } from "./types.ts";
 
 export interface Live { lastMonitor: number; lastSeek: number; errors: string[]; simulated?: boolean }
@@ -28,7 +28,7 @@ export function snapshot(d: ServerDeps) {
   const prices = (p: any) => ({ ...p, target: targetPrice(cfg, p), stop: stopPrice(cfg, p), lockAt: lockPrice(cfg, p), floor: floorPrice(cfg, p), spot: st.lastSpot[p.symbol] ?? null });
   const today = st.trades.filter((t) => t.date === st.date), x = exposure(st);
   return {
-    now, date, clock: clock(minute), simulated: !!d.live.simulated, canClose: !!d.closer, autoRecord: !!d.autoRecord, savedDays: savedDays().length, signedIn: d.signedIn?.() ?? true, mode: cfg.mode,
+    now, date, clock: clock(minute), simulated: !!d.live.simulated, canClose: !!d.closer, autoRecord: !!d.autoRecord, signedIn: d.signedIn?.() ?? true, mode: cfg.mode,
     market: !ses ? "closed today" : minute < ses.open ? "opens 9:30" : minute < ses.close ? "open" : "closed",
     outBy: ses ? clock(ses.close - cfg.exit.minutesBeforeClose) : null,
     // A frozen loop must be visible: nothing else would tell you the exits have stopped.
@@ -36,7 +36,7 @@ export function snapshot(d: ServerDeps) {
     events: events(date).map((e) => `${e.name} ${clock(e.minute)}`), vix: st.vix ?? null, news: st.news ?? null, plan: st.plan ?? null, debrief: st.debrief ?? null,
     limits: { perTrade: cfg.risk.maxLossPerTrade, daily: cfg.risk.maxDailyLoss, trades: cfg.risk.maxTradesPerDay, used: Math.max(0, -x.realized) + x.atRisk, count: x.count },
     pnl: { closed: today.reduce((s, t) => s + (t.status === "closed" ? t.pnl! : 0), 0), open: today.reduce((s, t) => s + (t.status === "open" ? t.pnl ?? 0 : 0), 0) },
-    trades: st.trades.map(prices), ideas: st.positions.map(prices), team: TEAM, handoffs: st.handoffs, record: d.history(),
+    trades: st.trades.map(prices), ideas: st.positions.map(prices), team: TEAM, handoffs: st.handoffs,
   };
 }
 
@@ -52,6 +52,7 @@ export function dashboard(d: ServerDeps): Server {
   const page = readFileSync(new URL("./dashboard.html", import.meta.url), "utf8"), logPage = readFileSync(new URL("./log.html", import.meta.url), "utf8"), sessions = new Set<string>();
   // Counted per visitor, so someone guessing can't lock you out.
   const tries = new Map<string, { misses: number; until: number }>();
+  const deleted = new Map<string, ReturnType<typeof deleteTrade>>(); // for Undo, until the bot restarts
   const visitor = (req: IncomingMessage) => (d.trustProxy && String(req.headers["x-forwarded-for"] ?? "").split(",").at(-1)!.trim()) || req.socket.remoteAddress || "";
   const send = (res: ServerResponse, code: number, type: string, text: string, extra: Record<string, string> = {}) => {
     res.writeHead(code, { "content-type": `${type}; charset=utf-8`, "cache-control": "no-store", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer",
@@ -90,7 +91,7 @@ export function dashboard(d: ServerDeps): Server {
       if (req.method === "GET" && path === "/log") return send(res, 200, "text/html", logPage);
       if (req.method === "GET" && (path === "/api/log" || path === "/api/log.csv")) {
         const rows = logRows(d.closed?.() ?? [], d.state().trades), today = et(d.now()).date;
-        return path === "/api/log" ? json(res, 200, { today, rows }) : send(res, 200, "text/csv", csv(rows), { "content-disposition": `attachment; filename="zerodte-trades-${today}.csv"` });
+        return path === "/api/log" ? json(res, 200, { today, rows, record: d.history(), savedDays: savedDays().length }) : send(res, 200, "text/csv", csv(rows), { "content-disposition": `attachment; filename="zerodte-trades-${today}.csv"` });
       }
       if (req.method === "GET" && path === "/api/state") return json(res, 200, snapshot(d));
       if (req.method === "POST" && path === "/api/scan" && d.scan) {
@@ -113,6 +114,16 @@ export function dashboard(d: ServerDeps): Server {
           if (path === "/api/order/send") { await c.send(b?.id, b?.nonce); return json(res, 200, { ok: true }); }
           if (path === "/api/order/cancel") { await c.cancel(b?.id); return json(res, 200, { ok: true }); }
         } catch (e) { if (e instanceof InputError) throw e; console.error("order:", e); return json(res, 502, { error: `Robinhood didn't answer properly (${(e instanceof Error ? e.message : String(e)).slice(0, 150)}). Close it in Robinhood if it's urgent.` }); }
+      }
+      if (req.method === "POST" && path.startsWith("/api/log/")) {
+        if (!String(req.headers["content-type"]).startsWith("application/json")) return json(res, 415, { error: "Send JSON." });
+        const b = JSON.parse(await body(req)), c: Ctx = { cfg: d.cfg, st: d.state(), now: d.now(), journal: d.journal }, closed = d.closed?.() ?? [];
+        if (path === "/api/log/edit") editTrade(c, b, closed);
+        else if (path === "/api/log/delete") { const was = deleteTrade(c, b, closed); deleted.set(was.trade.id, was); }
+        else if (path === "/api/log/restore") { const was = deleted.get(b?.id); if (!was) throw new InputError("That can't be undone any more."); restoreTrade(c, was); deleted.delete(b.id); }
+        else return json(res, 404, { error: "Not found." });
+        d.save();
+        return json(res, 200, { ok: true });
       }
       if (req.method === "POST" && actions[path]) {
         if (!String(req.headers["content-type"]).startsWith("application/json")) return json(res, 415, { error: "Send JSON." });

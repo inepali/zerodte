@@ -50,7 +50,6 @@ ul.lessons{margin:0;padding-left:20px}[hidden]{display:none!important}#toast{pos
     <section><div class="row" style="align-items:center"><h2 style="margin:0">Live conditions</h2><button id="check" type="button" class="right">Check now</button></div><div id="scan" class="stack" aria-live="polite"><p class="dim">The bot looks by itself every minute. Tap to see what it sees right now.</p></div></section>
     <section class="plain"><h2>Tickets</h2><div id="tickets" class="stack"></div></section>
     <section id="debrief" hidden></section>
-    <section><div class="row" style="align-items:center;margin-bottom:8px"><h2 style="margin:0">Track record</h2><a href="/log" class="right" style="color:var(--accent);font-weight:600">Full trade log</a></div><div id="record"></div></section>
   </div>
   <div class="col">
     <section><h2>The team</h2><ul id="team" class="team"></ul></section>
@@ -203,10 +202,6 @@ function ticketCard(p) {
     legs(p), el("p", { className: "dim num" }, `If you fill at ${px(p.credit)}: ${p.lockAt != null ? `lock profit at ${px(p.lockAt)}, ` : ""}take profit at ${px(p.target)}, stop at ${px(p.stop)}, out by ${S.outBy} ET.`),
     openForm === p.id ? fillForm(p) : el("div", { className: "row" }, btn("I placed it", show(p.id), true), btn("Pass", () => post("/api/pass", { id: p.id }))));
 }
-function table(title, xs) {
-  return el("div", { className: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, [title, "Trades", "Won", "Total", "Average", "Worst"].map((h) => el("th", { scope: "col" }, h)))),
-    el("tbody", {}, xs.map((r) => el("tr", {}, el("td", {}, cap(r.group)), el("td", {}, String(r.trades)), el("td", {}, r.winPct + "%"), el("td", { className: sign(r.total) }, usd(r.total)), el("td", {}, usd(r.avg)), el("td", {}, usd(r.worst)))))));
-}
 function lookCard(l) {
   const x = l.setup;
   return el("div", { style: "border-top:1px solid var(--line);padding-top:12px", className: "stack" },
@@ -276,8 +271,6 @@ function draw() {
   const d = s.debrief; $("debrief").hidden = d?.status !== "ok";
   if (d?.status === "ok") put("debrief", [el("h2", {}, "Coach's debrief"), el("div", { className: "stack" }, el("p", {}, d.summary), d.lessons.length ? el("ul", { className: "lessons" }, d.lessons.map((l) => el("li", {}, l))) : null,
     d.suggestions.map((x) => el("p", {}, el("b", {}, `Suggested: ${x.setting}. `), `${x.change}. ${x.why}`)), d.suggestions.length ? el("p", { className: "dim" }, "Nothing changes unless you edit src/config.ts.") : null)]);
-  const r = s.record, n = Math.max(r.real[0]?.trades ?? 0, r.paper[0]?.trades ?? 0);
-  put("record", [r.real.length ? table("Yours", r.real) : null, r.paper.length ? table("On paper", r.paper) : null, r.styles.length ? table("Same ideas, other exits", r.styles) : null, r.entries.length > 1 ? table("Entry time", r.entries) : null, el("p", { className: "dim" }, !n ? "Nothing closed yet." : n < 50 ? `Only ${n} closed. Too few to judge anything.` : "After estimated fees."), s.savedDays ? el("p", { className: "dim" }, `${s.savedDays} day(s) of option prices saved for a backtest. About 60 are needed.`) : null].filter(Boolean));
 }
 async function load() {
   try {

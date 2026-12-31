@@ -39,7 +39,7 @@ They are prices, not bids and asks, so a backtest on them has to assume the cost
 
 ## Trade log
 
-`/log` on the dashboard lists every trade you placed: date, times, strikes, entry, exit, fees, profit or loss in $ and %, and a running total. Download it all as a CSV for a spreadsheet. It reads the database, so it goes back to your first recorded trade.
+`/log` on the dashboard lists every trade you placed: date, times, strikes, entry, exit, fees, profit or loss in $ and %, and a running total. Download it all as a CSV for a spreadsheet. **Edit** changes a closed trade's prices, contracts, fees, times, strikes or note, and can delete it. An edited trade is no longer updated from Robinhood. Earlier versions stay in the database's `journal`. Paper results and the count of saved price days are at the bottom of the page. It reads the database, so it goes back to your first recorded trade.
 
 ## Close now
 

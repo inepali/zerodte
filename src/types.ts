@@ -33,6 +33,8 @@ export interface Trade {
   rh?: string; agentic?: boolean; boughtBack?: number;
   blindSince?: number; blindAlertAt?: number; askedForResult?: boolean;
   closedAt?: number; debit?: number;
+  /** Changed by hand in the log, so Robinhood's records no longer overwrite it. */
+  edited?: boolean; memo?: string;
   /** A close order sent from here. unknown: no answer, so it may or may not be in. */
   closing?: { state: "sending" | "working" | "unknown" | "filled" | "ended"; price: number; at: number; ref: string; orderId?: string; cancelling?: boolean; filledAt?: number; note?: string };
 }
@@ -45,6 +47,8 @@ export interface DayState {
   date: string; positions: Position[];
   lastBar: Record<string, number>; lastSpot: Record<string, number>; cooldownUntil: Record<string, number>;
   greeted: boolean;
+  /** Robinhood orders whose trade you deleted from the log, so they aren't recorded again. */
+  ignored?: string[];
   trades: Trade[]; handoffs: Handoff[]; skips: Record<string, number>; lastRegime: Record<string, string>;
   vix?: number | null; news?: NewsView; plan?: Plan; planRetryAt?: number;
   debrief?: Debrief; debriefTries?: number; debriefRetryAt?: number;
