@@ -31,6 +31,8 @@ button.main{background:var(--accent);border-color:var(--accent);color:var(--on)}
 .step{border-radius:16px;padding:20px;display:grid;gap:14px;border:2px solid var(--line);background:var(--card)}.step .word{font-size:44px;line-height:1;font-weight:800;letter-spacing:-.02em}
 .step.enter{border-color:var(--accent)}.step.enter .word{color:var(--accent)}.step.close{border-color:var(--bad);background:var(--badbg)}.step.close .word{color:var(--bad)}.step.wait .word{color:var(--dim)}
 .big{font-size:34px;font-weight:700;line-height:1.1}.step button{min-height:52px;font-size:17px}.step button.main{flex:1 1 200px}button.danger{background:var(--bad);border-color:var(--bad);color:var(--card)}
+#now{grid-column:1/-1}main.simple #now{display:none}#now .step{padding:14px 16px;gap:4px 16px;grid-template-columns:auto 1fr;align-items:center}#now .word{font-size:32px}
+.tag{font-size:14px;font-weight:800;padding:3px 10px;border-radius:6px;border:2px solid currentColor}.tag.enter{color:var(--accent)}.tag.close{color:var(--bad)}.tag.wait{color:var(--dim)}.head{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
 #simple{max-width:560px;width:100%;margin:0 auto;grid-column:1/-1}main.simple .col{display:none}main:not(.simple) #simple{display:none}
 ul.lessons{margin:0;padding-left:20px}[hidden]{display:none!important}#toast{position:fixed;left:16px;right:16px;bottom:16px;max-width:560px;margin:auto;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:8px}
 </style>
@@ -39,6 +41,7 @@ ul.lessons{margin:0;padding-left:20px}[hidden]{display:none!important}#toast{pos
 <main id="app" hidden>
   <header><h1>zerodte</h1><span id="market" class="dim"></span><span id="ctx" class="dim right"></span><button id="view" type="button"></button></header>
   <div id="alarm" role="alert" class="stack"></div>
+  <div id="now" aria-live="polite"></div>
   <div id="simple" class="stack"></div>
   <div class="col">
     <section><div id="day" class="facts"></div></section>
@@ -135,8 +138,21 @@ function quickFill(p) {
   f.onsubmit = (e) => { e.preventDefault(); post("/api/fill", { id: p.id, credit: new FormData(f).get("credit"), contracts: p.contracts, strikes: p.legs.map((l) => l.strike) }); };
   return f;
 }
+// One rule for both views, so they can never disagree.
+const isPast = (t) => t.date !== S.date || S.market.startsWith("closed"), isLow = (p) => p.ticket.nowCredit != null && p.ticket.nowCredit < p.ticket.minCredit;
+const tradeWord = (t) => isPast(t) ? "RECORD" : t.exit && !t.exit.held ? "CLOSE" : "WAIT", ticketWord = (p) => isLow(p) ? "WAIT" : "ENTER";
+const look = { ENTER: "enter", WAIT: "wait", CLOSE: "close", RECORD: "close" }, tag = (w) => el("span", { className: "tag " + look[w] }, w);
+const idleWhy = (s) => s.market !== "open" ? `Market ${s.market}.` : s.limits.count >= s.limits.trades ? "That's all the trades for today." : "No trade to enter right now. You'll get an alert.";
+/** The most urgent word right now, and what it's about. */
+function nowBar(s, open) {
+  const title = (p) => `${p.symbol} ${p.strategy}`, items = [
+    ...open.map((t) => { const w = tradeWord(t); return { w, say: `${title(t)}: ${w === "CLOSE" ? t.exit.reason : w === "RECORD" ? "enter how it ended" : t.exit?.held ? "you chose to hold" : t.lockedAt ? "profit locked, letting it run" : "nothing to do yet"}` }; }),
+    ...s.ideas.filter((p) => p.ticket?.state === "live").map((p) => ({ w: ticketWord(p), say: `${title(p)}: ${isLow(p) ? "credit too low" : `${px(p.ticket.minCredit)} or more, by ${at(p.ticket.until)}`}` }))];
+  const w = ["CLOSE", "RECORD", "ENTER", "WAIT"].find((x) => items.some((i) => i.w === x)) ?? "WAIT", mine = items.filter((i) => i.w === w);
+  return el("div", { className: "step " + look[w] }, el("div", { className: "word" }, w), el("div", {}, mine.length ? mine.map((i) => el("p", {}, i.say)) : el("p", {}, idleWhy(s))));
+}
 function simpleTrade(t) {
-  const past = t.date !== S.date || S.market.startsWith("closed"), call = t.exit && !t.exit.held, box = past ? null : closeBox(t);
+  const past = isPast(t), call = tradeWord(t) === "CLOSE", box = past ? null : closeBox(t);
   const money = el("div", { className: "big num " + sign(t.pnl) }, t.pnl == null ? "\u2013" : usd(t.pnl)), name = el("p", { className: "dim num" }, `${t.symbol} ${t.strategy}, ${t.contracts} at ${px(t.credit)}`);
   const buttons = openForm === t.id + "c" ? closeForm(t) : box ?? el("div", { className: "row" }, past ? null : closeNow(t), btn("I closed it myself", show(t.id + "c")), call && !past ? btn("Hold", () => post("/api/hold", { id: t.id })) : null);
   if (past) return step("close", "RECORD", el("p", {}, `The market is closed. Check Robinhood${t.symbol === "SPX" ? "" : ", including for assigned shares"}, then enter how this ended.`), name, buttons);
@@ -145,40 +161,39 @@ function simpleTrade(t) {
   return step("wait", "WAIT", el("p", {}, why), money, name, note(t), buttons);
 }
 function simpleTicket(p) {
-  const k = p.ticket, low = k.nowCredit != null && k.nowCredit < k.minCredit;
-  return low ? step("wait", "WAIT", el("p", {}, `The ${p.symbol} credit dropped to ${px(k.nowCredit)}. Skip it unless it's back above ${px(k.minCredit)} by ${at(k.until)}.`), el("div", { className: "row" }, btn("Skip it", () => post("/api/pass", { id: p.id }))))
+  const k = p.ticket;
+  return isLow(p) ? step("wait", "WAIT", el("p", {}, `The ${p.symbol} credit dropped to ${px(k.nowCredit)}. Skip it unless it's back above ${px(k.minCredit)} by ${at(k.until)}.`), el("div", { className: "row" }, btn("Skip it", () => post("/api/pass", { id: p.id }))))
     : step("enter", "ENTER", el("p", {}, el("b", {}, `${p.symbol} ${p.strategy}`), `, ${p.contracts} contract(s), expires today.${p.early ? " Early entry." : ""}`), el("div", { className: "num", style: "font-size:20px;font-weight:600" }, strikes(p)),
       el("p", { className: "num" }, `Place it in Robinhood by ${at(k.until)} for ${px(k.minCredit)} or more. You can lose ${usd(p.maxLossPerContract * p.contracts)}.`),
       openForm === p.id ? quickFill(p) : el("div", { className: "row" }, btn("I placed it", show(p.id), true), btn("Skip", () => post("/api/pass", { id: p.id }))));
 }
 function simpleView(s, open) {
   const cards = [...open.sort((a, b) => !!(b.exit && !b.exit.held) - !!(a.exit && !a.exit.held)).map(simpleTrade), ...s.ideas.filter((p) => p.ticket?.state === "live").map(simpleTicket)];
-  const why = s.market !== "open" ? `Market ${s.market}.` : s.limits.count >= s.limits.trades ? "That's all the trades for today." : "No trade to enter right now. You'll get an alert.";
   const today = s.trades.filter((t) => t.status === "closed" && t.date === s.date);
-  return [...(cards.length ? cards : [step("wait", "WAIT", el("p", {}, why))]), today.length ? el("p", { className: "num", style: "text-align:center" }, "Closed today: ", el("b", { className: sign(s.pnl.closed) }, usd(s.pnl.closed)), ` on ${today.length} trade(s)`) : null].filter(Boolean);
+  return [...(cards.length ? cards : [step("wait", "WAIT", el("p", {}, idleWhy(s)))]), today.length ? el("p", { className: "num", style: "text-align:center" }, "Closed today: ", el("b", { className: sign(s.pnl.closed) }, usd(s.pnl.closed)), ` on ${today.length} trade(s)`) : null].filter(Boolean);
 }
 function tradeCard(t) {
-  const title = `${t.symbol} ${t.strategy}`, old = t.date !== S.date;
+  const title = `${t.symbol} ${t.strategy}`;
   if (t.status === "closed") return el("div", { className: "card" }, el("div", { className: "row" }, el("h3", {}, title), el("b", { className: "num right " + sign(t.pnl) }, usd(t.pnl))),
     el("p", { className: "dim num" }, `Opened ${px(t.credit)}, closed ${px(t.debit)} at ${at(t.closedAt)}, ${t.contracts} contract(s), after estimated fees`), el("div", { className: "row" }, btn("Undo close", () => post("/api/reopen", { id: t.id }))));
-  const key = t.id, past = old || S.market.startsWith("closed");
+  const key = t.id, past = isPast(t);
   return el("div", { className: "card" },
     past ? el("div", { className: "banner warnb" }, "Expired without a result", el("p", {}, `Check Robinhood${t.symbol === "SPX" ? "" : ", including for assigned shares"}, then record the close.`))
       : t.exit ? el("div", { className: "banner exit" }, `Close now: ${t.exit.reason}`, el("p", {}, `Called at ${at(t.exit.at)}${t.exit.held ? ". You chose to hold." : ". Cancel any resting close order first."}`)) : null,
     t.lockedAt && !t.exit && !past ? el("div", { className: "banner", style: "border:1px solid var(--accent);color:var(--accent)" }, "Profit locked, letting it run", el("p", {}, `Take it now at ${px(t.mark)}, or wait. You get a close call at ${px(t.floor)} going up or ${px(t.target)} going down.`)) : null,
     t.blindSince && !past ? el("div", { className: "banner warnb" }, "No live price", el("p", {}, "Exit calls are off until it returns. Watch this in Robinhood.")) : null,
-    el("div", {}, el("h3", {}, title), el("p", { className: "dim num" }, `${t.contracts} contract(s) at ${px(t.credit)}, ${at(t.enteredAt)}`)),
+    el("div", {}, el("div", { className: "head" }, tag(tradeWord(t)), el("h3", {}, title)), el("p", { className: "dim num" }, `${t.contracts} contract(s) at ${px(t.credit)}, ${at(t.enteredAt)}`)),
     past ? null : el("div", { className: "facts" }, fact("if closed now", t.pnl == null ? "–" : usd(t.pnl), sign(t.pnl)), fact("price now", px(t.mark)), t.lockedAt ? fact("profit floor", px(t.floor)) : t.lockAt != null ? fact("locks at", px(t.lockAt)) : null, fact("take profit", px(t.target)), fact("stop", px(t.stop)), fact("out by, ET", S.outBy), fact(t.symbol + " now", px(t.spot))),
     legs(t), note(t),
     openForm === key + "c" ? closeForm(t) : openForm === key + "e" ? fillForm(t, t) : (!past && closeBox(t)) || el("div", { className: "row" }, past ? null : closeNow(t), btn(S.canClose ? "I closed it myself" : "I closed it", show(key + "c"), !S.canClose || past), t.exit && !t.exit.held && !past ? btn("Hold, stop reminding", () => post("/api/hold", { id: t.id })) : null, btn("Fix my fill", show(key + "e"))));
 }
 function ticketCard(p) {
-  const k = p.ticket, live = k.state === "live", low = live && k.nowCredit != null && k.nowCredit < k.minCredit, title = `${p.symbol} ${p.strategy}`;
+  const k = p.ticket, live = k.state === "live", low = live && isLow(p), title = `${p.symbol} ${p.strategy}`;
   if (!live) return el("div", { className: "card" }, el("div", { className: "row" }, el("h3", {}, title), el("span", { className: "dim right" }, k.state === "passed" ? "Passed" : "Expired, don't chase it")),
     el("p", { className: "dim num" }, `${at(p.openedAt)}, ${p.legs.map((l) => `${l.side} ${l.strike} ${l.type}`).join(", ")}. On paper: ${p.pnl != null ? usd(p.pnl) : "still open"}.`),
     openForm === p.id ? fillForm(p) : el("div", { className: "row" }, btn("I took it anyway", show(p.id))));
   return el("div", { className: "card" }, low ? el("div", { className: "banner warnb" }, "The credit has dropped too low", el("p", {}, "Skip it unless it comes back above the minimum.")) : null,
-    el("div", {}, el("h3", {}, title), el("p", { className: "dim num" }, `${p.early ? "Early entry. " : ""}${p.contracts} contract(s), expires today. Good until ${at(k.until)}.`)),
+    el("div", {}, el("div", { className: "head" }, tag(ticketWord(p)), el("h3", {}, title)), el("p", { className: "dim num" }, `${p.early ? "Early entry. " : ""}${p.contracts} contract(s), expires today. Good until ${at(k.until)}.`)),
     el("div", { className: "facts" }, fact("credit now", px(k.nowCredit), low ? "bad" : ""), fact("skip it below", px(k.minCredit)), fact("max loss", usd(p.maxLossPerContract * p.contracts)), fact("max gain", usd(p.credit * 100 * p.contracts))),
     legs(p), el("p", { className: "dim num" }, `If you fill at ${px(p.credit)}: ${p.lockAt != null ? `lock profit at ${px(p.lockAt)}, ` : ""}take profit at ${px(p.target)}, stop at ${px(p.stop)}, out by ${S.outBy} ET.`),
     openForm === p.id ? fillForm(p) : el("div", { className: "row" }, btn("I placed it", show(p.id), true), btn("Pass", () => post("/api/pass", { id: p.id }))));
@@ -223,6 +238,7 @@ function draw() {
   const used = Math.min(100, (s.limits.used / s.limits.daily) * 100);
   put("day", [fact("closed today", usd(s.pnl.closed), sign(s.pnl.closed)), fact("open now", usd(s.pnl.open), sign(s.pnl.open)), fact("ideas used", `${s.limits.count} of ${s.limits.trades}`),
     el("div", { style: "grid-column:1/-1" }, el("div", { className: "track" }, el("i", { className: used > 80 ? "hot" : "", style: `width:${used}%` })), el("span", { className: "num" }, `${usd(s.limits.used)} of your ${usd(s.limits.daily)} daily loss limit is lost or at risk`))]);
+  put("now", [nowBar(s, open)]);
   // Never redraw a form while it is being typed in.
   if (!document.activeElement?.closest?.("form[data-open]") || !openForm) {
     put("simple", simpleView(s, [...open]));

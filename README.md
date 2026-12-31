@@ -23,7 +23,7 @@ Every hand-off is kept and shown on the dashboard.
 3. The monitor works out target and stop from your credit. At 50% of the credit it tells you the profit is locked: take it, or let it run. It calls the close if the profit slips back to 35%, reaches 80%, or the stop or time exit hits. It repeats every 3 minutes until you record the close or choose to hold; a more urgent reason alerts again.
 4. Tap **Close now**, check the price, tap **Send**. Or close it in Robinhood, tap **I closed it myself** and enter what you paid.
 
-The dashboard opens in a simple view with one word at a time: ENTER, WAIT or CLOSE. **Details** shows everything.
+The dashboard opens in a simple view with one word at a time: ENTER, WAIT or CLOSE. **Details** shows everything, with the same word at the top and on each trade and ticket.
 
 ## Close now
 
