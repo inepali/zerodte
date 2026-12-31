@@ -1,21 +1,22 @@
 {
   "name": "zerodte",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.18" },
   "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.0" },
   "scripts": {
-    "start": "node --env-file-if-exists=.env src/main.ts",
+    "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/main.ts",
     "login": "node src/login.ts",
-    "check": "node --env-file-if-exists=.env src/check.ts",
+    "check": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/check.ts",
     "try": "node src/try.ts",
     "demo": "node src/demo.ts",
-    "now": "node --env-file-if-exists=.env src/now.ts",
-    "report": "node src/report.ts",
+    "now": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/now.ts",
+    "report": "node --disable-warning=ExperimentalWarning src/report.ts",
     "download": "node src/backtest/download.ts",
     "backtest": "node --max-old-space-size=4096 src/backtest/main.ts",
-    "test": "node --test test/*.test.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "release": "sh scripts/release.sh",
     "typecheck": "tsc -p ."
   }
 }

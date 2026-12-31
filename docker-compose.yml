@@ -1,0 +1,35 @@
+# zerodte plus an HTTPS front door. Settings come from .env (see .env.server.example).
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?Set DASHBOARD_PASSWORD, 12 or more characters}
+      DASHBOARD_URL: https://${DOMAIN:?Set DOMAIN, like trade.example.com}
+      TRUST_PROXY: "1"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      NTFY_TOPIC: ${NTFY_TOPIC:-}
+      HEARTBEAT_URL: ${HEARTBEAT_URL:-}
+    volumes:
+      - data:/app/data
+    # Reachable only through the web service below, never directly.
+    expose: ["8787"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    # Gets and renews the HTTPS certificate by itself.
+    command: caddy reverse-proxy --from ${DOMAIN} --to bot:8787
+    ports: ["80:80", "443:443"]
+    volumes:
+      - certs:/data
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+volumes:
+  data:
+  certs:

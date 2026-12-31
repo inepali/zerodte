@@ -4,33 +4,33 @@ import type { Broker } from "./broker.ts";
 import { et, session } from "./calendar.ts";
 import { config } from "./config.ts";
 import { manage, seek } from "./engine.ts";
-import { fileJournal, history, loadState, ntfy, saveState } from "./io.ts";
+import { db, history, journal, loadState, nightly, ntfy, saveState } from "./io.ts";
 import { listen, type Live } from "./server.ts";
 import { scan, scanner } from "./scan.ts";
-import { SignInNeeded } from "./robinhood-auth.ts";
+import { fileStore, webSignIn } from "./robinhood-auth.ts";
 import { source } from "./source.ts";
 import type { Provider } from "./types.ts";
 
-const { ANTHROPIC_API_KEY, NTFY_TOPIC, HOST, PORT, DASHBOARD_PASSWORD, DASHBOARD_URL, HEARTBEAT_URL } = process.env;
+const { ANTHROPIC_API_KEY, NTFY_TOPIC, HOST, PORT, DASHBOARD_PASSWORD, DASHBOARD_URL, HEARTBEAT_URL, TRUST_PROXY } = process.env;
 if (!NTFY_TOPIC) console.warn("NTFY_TOPIC is not set: alerts will only print here, so you could miss an exit.");
 if (!ANTHROPIC_API_KEY) console.warn("ANTHROPIC_API_KEY is not set: running rules only, no news check, plan or debrief.");
 
 const notify = ntfy(NTFY_TOPIC, DASHBOARD_URL || undefined);
 let warnedAt = 0, provider: Provider;
 // A sign-in that can't renew itself still works for up to a day, so there is time to fix it.
-const warn = (m: string) => { if (Date.now() - warnedAt > 12 * 3_600_000) { warnedAt = Date.now(); void notify("Sign in to Robinhood again soon", `${m}\nRun: npm run login. The bot can keep running.`, 4); } };
-try {
-  provider = source(process.env, warn);
-  if (provider.expiresAt && !provider.expiresAt()) throw new SignInNeeded();
-} catch (e) { console.error(`${e instanceof Error ? e.message : e}\nOr run \`npm run try\` for a simulated day.`); process.exit(1); }
-const deps = { cfg: config, provider, brain: ANTHROPIC_API_KEY ? claudeBrain(config, ANTHROPIC_API_KEY) : noBrain, notify, journal: fileJournal, history };
-let state = loadState(et(Date.now()).date);
+const warn = (m: string) => { if (Date.now() - warnedAt > 12 * 3_600_000) { warnedAt = Date.now(); void notify("Sign in to Robinhood again soon", `${m}\nUse the button on the dashboard, or run: npm run login. The bot keeps running.`, 4); } };
+try { provider = source(process.env, warn); }
+catch (e) { console.error(`${e instanceof Error ? e.message : e}\nOr run \`npm run try\` for a simulated day.`); process.exit(1); }
 const live: Live = { lastMonitor: 0, lastSeek: 0, errors: [] };
+const signedIn = () => !provider.expiresAt || ((provider.expiresAt() ?? 0) > Date.now() && !live.errors.some((e) => e.includes("npm run login")));
+if (!signedIn()) console.warn("Not signed in to Robinhood yet. Open the dashboard and use Connect Robinhood.");
+const deps = { cfg: config, provider, brain: ANTHROPIC_API_KEY ? claudeBrain(config, ANTHROPIC_API_KEY) : noBrain, notify, journal, history };
+let state = loadState(et(Date.now()).date);
 const errs: Record<string, string[]> = {};
 
 const broker = (provider as { broker?: Broker }).broker;
-const closing = config.closeButton && broker ? closer(broker, () => ({ cfg: config, st: state, now: Date.now(), journal: fileJournal }), () => saveState(state), notify) : undefined;
-await listen({ closer: closing, cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal: fileJournal, history, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
+const closing = config.closeButton && broker ? closer(broker, () => ({ cfg: config, st: state, now: Date.now(), journal }), () => saveState(state), notify) : undefined;
+await listen({ closer: closing, signedIn, signIn: provider.expiresAt ? webSignIn(fileStore()) : undefined, trustProxy: TRUST_PROXY === "1", cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal, history, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
 console.log(`Dashboard: ${DASHBOARD_URL || `http://localhost:${Number(PORT) || 8787}`}`);
 
 /** Two loops, so waiting on Claude for a new idea never delays an exit call. */
@@ -57,9 +57,14 @@ async function loop(name: string, seconds: number, pass: (now: number) => Promis
 let beat = 0;
 loop("monitor", config.monitorSeconds, (now) => manage(deps, state, now), (now) => {
   live.lastMonitor = now;
+  try { nightly(now); } catch (e) { console.error(`backup: ${e}`); }
   // If this process dies it can't tell you. An outside service that expects this ping can.
   if (HEARTBEAT_URL && now - beat > 60_000) { beat = now; fetch(HEARTBEAT_URL, { signal: AbortSignal.timeout(8_000) }).catch((e) => console.error(`heartbeat: ${e}`)); }
 });
 loop("seek", config.loopSeconds, (now) => seek(deps, state, now), (now) => { live.lastSeek = now; });
 // A sent close is followed closely, on its own, until Robinhood says how it ended.
 if (closing) void (async () => { for (;;) { if (closing.busy()) await closing.follow(); await new Promise((r) => setTimeout(r, 2000)); } })();
+// If the watching loop ever hangs, stop: Docker starts it again and the day's state is on disk.
+const born = Date.now();
+setInterval(() => { if (Date.now() - Math.max(live.lastMonitor, born) > 5 * 60_000) { console.error("The monitor has been stuck for 5 minutes. Restarting."); process.exit(1); } }, 30_000).unref();
+for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => { try { saveState(state); db().close(); } finally { process.exit(0); } });

@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 
 export const MCP_URL = "https://agent.robinhood.com/mcp/trading";
 const REGISTER_URL = "https://agent.robinhood.com/oauth/trading/register", AUTHORIZE_URL = "https://robinhood.com/oauth", TOKEN_URL = "https://api.robinhood.com/oauth2/token/";
@@ -11,9 +11,10 @@ const DAY = 86_400_000;
 
 export interface Tokens { clientId: string; access: string; refresh: string; expiresAt: number }
 export interface Store { load(): Tokens | null; save(t: Tokens): void }
-export class SignInNeeded extends Error { constructor(why = "Not signed in to Robinhood") { super(`${why}. Run: npm run login`); } }
+export class SignInNeeded extends Error { constructor(why = "Not signed in to Robinhood") { super(`${why}. Use Connect Robinhood on the dashboard, or run: npm run login`); } }
 
-export function fileStore(path = "data/robinhood.json"): Store {
+export const TOKEN_FILE = join(process.env.DATA_DIR || "data", "robinhood.json");
+export function fileStore(path = TOKEN_FILE): Store {
   return {
     load() {
       if (!existsSync(path)) return null;
@@ -73,6 +74,22 @@ export function tokenSource(store: Store, f: Fetch = fetch, log: (m: string) => 
   };
 }
 
+/** Sign-in from the dashboard: hand out Robinhood's link, then take the address you land on. */
+export function webSignIn(store: Store, f: Fetch = fetch) {
+  let open: { paste: (s: string) => void; done: Promise<void> } | null = null;
+  return {
+    async start(): Promise<string> {
+      let paste!: (s: string) => void, show!: (u: string) => void;
+      const url = new Promise<string>((r) => (show = r)), done = signIn(store, show, new Promise((r) => (paste = r)), f), mine = open = { paste, done };
+      done.catch(() => {}).finally(() => { if (open === mine) open = null; });
+      return Promise.race([url, done.then(() => { throw new Error("Sign-in ended early"); })]);
+    },
+    async finish(address: unknown): Promise<void> {
+      if (!open) throw new Error("That sign-in has expired. Start again.");
+      open.paste(String(address)); await open.done;
+    },
+  };
+}
 /** Opens Robinhood's sign-in and waits for it to come back, by itself or pasted in from another device. */
 export async function signIn(store: Store, show: (url: string) => void, pasted?: Promise<string>, f: Fetch = fetch): Promise<void> {
   const state = randomBytes(16).toString("base64url"), verifier = randomBytes(48).toString("base64url");

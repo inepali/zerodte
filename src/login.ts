@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { rmSync } from "node:fs";
-import { fileStore, signIn } from "./robinhood-auth.ts";
-if (process.argv.includes("--out")) { rmSync("data/robinhood.json", { force: true }); console.log("Signed out here. To end it on Robinhood's side too, disconnect zerodte in the app's agent settings."); process.exit(); }
+import { fileStore, signIn, TOKEN_FILE } from "./robinhood-auth.ts";
+if (process.argv.includes("--out")) { rmSync(TOKEN_FILE, { force: true }); console.log("Signed out here. To end it on Robinhood's side too, disconnect zerodte in the app's agent settings."); process.exit(); }
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 try {
   let paste!: (s: string) => void;

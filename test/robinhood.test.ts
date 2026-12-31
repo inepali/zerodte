@@ -7,7 +7,7 @@ import { noBrain } from "../src/brain.ts";
 import { config, type Config } from "../src/config.ts";
 import { newDay, tick } from "../src/engine.ts";
 import { connect, parseQuotes, parseRpc, READ_TOOLS, robinhood, to5, toolData } from "../src/robinhood.ts";
-import { fileStore, signIn, tokenSource, type Store, type Tokens } from "../src/robinhood-auth.ts";
+import { fileStore, signIn, tokenSource, webSignIn, type Store, type Tokens } from "../src/robinhood-auth.ts";
 import { sim, SIM_DATE, SIM_OPEN, type Scenario } from "../src/sim.ts";
 import { source } from "../src/source.ts";
 import type { Provider } from "../src/types.ts";
@@ -130,4 +130,9 @@ test("the price source is Robinhood unless Tradier is asked for", () => {
 test("no prices at the open is said out loud", async () => {
   const notes: string[] = []; await tick({ cfg: config, brain: noBrain, journal: quiet, provider: { ...sim("up"), ready: async () => { throw new Error("Not signed in"); } }, notify: async (t) => { notes.push(t); } }, newDay(SIM_DATE), SIM_OPEN);
   assert.ok(notes.includes("No live prices today yet"));
+});
+test("dashboard sign-in: link out, address back; a wrong address or a late one fails", async () => {
+  const store = memory(null), w = webSignIn(store, fake(() => ({})).f); await assert.rejects(w.finish("x"), /expired/);
+  let u = new URL(await w.start()); assert.equal(u.origin, "https://robinhood.com"); await assert.rejects(w.finish("not an address"), /full address/); assert.equal(store.now(), null);
+  u = new URL(await w.start()); await w.finish(`  ${u.searchParams.get("redirect_uri")}?code=ok&state=${u.searchParams.get("state")} `); assert.equal(store.now()!.clientId, "new-client"); await assert.rejects(w.finish("x"), /expired/);
 });

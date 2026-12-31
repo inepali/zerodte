@@ -1,4 +1,6 @@
-.git
-.env
-data
-node_modules
+*
+!package.json
+!src/**
+src/backtest
+src/demo.ts
+src/try.ts

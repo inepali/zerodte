@@ -1,5 +1,5 @@
-import { history, readJournal } from "./io.ts";
-const rows = readJournal(), h = history();
+import { db, history } from "./io.ts";
+const rows: any[] = db().rows(), h = history();
 if (!rows.length) { console.log("No journal yet."); process.exit(); }
 const by = (xs: any[], k: (x: any) => string) => Object.groupBy(xs, k) as Record<string, any[]>;
 const show = (title: string, xs: object[]) => { console.log(`\n${title}`); if (xs.length) console.table(xs); else console.log("Nothing closed yet."); };

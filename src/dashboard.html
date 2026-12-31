@@ -41,6 +41,7 @@ ul.lessons{margin:0;padding-left:20px}[hidden]{display:none!important}#toast{pos
 <main id="app" hidden>
   <header><h1>zerodte</h1><span id="market" class="dim"></span><span id="ctx" class="dim right"></span><button id="view" type="button"></button></header>
   <div id="alarm" role="alert" class="stack"></div>
+  <section id="connect" hidden style="grid-column:1/-1;width:100%;max-width:560px;margin:0 auto"><h3>Connect Robinhood</h3><div id="connectbody" class="stack" style="margin-top:12px"></div></section>
   <div id="now" aria-live="polite"></div>
   <div id="simple" class="stack"></div>
   <div class="col">
@@ -220,6 +221,23 @@ $("check").onclick = async (e) => {
   } catch { toast("Can't reach the bot."); }
   b.disabled = false; b.textContent = "Check now";
 };
+let link = null;
+function connect() {
+  const steps = !link ? [el("p", {}, "The bot needs live prices from your Robinhood account. You sign in on Robinhood's own page, and the bot never sees your password."), el("div", { className: "row" }, btn("Get the sign-in link", async (e) => {
+    const b = e.currentTarget; b.disabled = true;
+    try { const r = await fetch("/api/robinhood/start", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), j = await r.json(); if (r.ok) link = j.url; else toast(j.error); } catch { toast("Can't reach the bot."); }
+    connect();
+  }, true))] : [
+    el("p", {}, "1. ", el("a", { href: link, target: "_blank", rel: "noopener noreferrer", style: "color:var(--accent);font-weight:600" }, "Sign in on robinhood.com"), " and approve it."),
+    el("p", {}, "2. You'll land on a page that won't load. That's expected. Copy its whole address, starting with http://127.0.0.1, and paste it here within 5 minutes."), pasteForm()];
+  $("connectbody").replaceChildren(...steps);
+}
+function pasteForm() {
+  const f = el("form", {}, el("label", {}, "Address of the page that didn't load", el("input", { name: "address", type: "text", autocomplete: "off", required: true })), el("div", { className: "row" }, el("button", { className: "main" }, "Connect"), btn("Start over", () => { link = null; connect(); })));
+  f.onsubmit = async (e) => { e.preventDefault(); const ok = await post("/api/robinhood/finish", { address: new FormData(f).get("address") }); link = null; if (ok) toast("Connected to Robinhood."); connect(); };
+  return f;
+}
+connect();
 let simple = true;
 try { simple = localStorage.getItem("view") !== "details"; } catch { /* not remembered then */ }
 function setView() { $("app").classList.toggle("simple", simple); $("view").textContent = simple ? "Details" : "Simple"; }
@@ -238,6 +256,7 @@ function draw() {
   const used = Math.min(100, (s.limits.used / s.limits.daily) * 100);
   put("day", [fact("closed today", usd(s.pnl.closed), sign(s.pnl.closed)), fact("open now", usd(s.pnl.open), sign(s.pnl.open)), fact("ideas used", `${s.limits.count} of ${s.limits.trades}`),
     el("div", { style: "grid-column:1/-1" }, el("div", { className: "track" }, el("i", { className: used > 80 ? "hot" : "", style: `width:${used}%` })), el("span", { className: "num" }, `${usd(s.limits.used)} of your ${usd(s.limits.daily)} daily loss limit is lost or at risk`))]);
+  $("connect").hidden = s.signedIn;
   put("now", [nowBar(s, open)]);
   // Never redraw a form while it is being typed in.
   if (!document.activeElement?.closest?.("form[data-open]") || !openForm) {

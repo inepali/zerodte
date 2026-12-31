@@ -62,7 +62,7 @@ Keys (in `.env`): `ANTHROPIC_API_KEY` (optional; without it only the rules run),
 
 **If the bot dies, it can't tell you.** Set `HEARTBEAT_URL` to a dead man's switch such as healthchecks.io.
 
-Always-on hosting: use the Dockerfile on a small VM or container host with a volume at `/app/data`. Vercel functions are the wrong fit because this is a continuous loop.
+**On a server:** see [DEPLOY.md](DEPLOY.md) for a Hostinger VPS with Docker, HTTPS and backups. `npm run release` builds the zip. Records are in one SQLite file, `data/zerodte.db`; files from earlier versions are brought over the first time it starts.
 
 **Check now** on the dashboard (or `npm run now`) shows the current read, the setup it would consider and what blocks it. It never makes a ticket and doesn't use Claude. The bot itself looks for setups every 60 seconds, on each finished 5m bar, and checks open trades every 15; both are in `src/config.ts`.
 

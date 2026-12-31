@@ -14,7 +14,7 @@ import { hold, InputError, pass, recordClose, recordFill, removeTrade, reopen, t
 import type { DayState, Journal } from "./types.ts";
 
 export interface Live { lastMonitor: number; lastSeek: number; errors: string[]; simulated?: boolean }
-export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; scan?: () => Promise<Scan>; closer?: Closer; password?: string }
+export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; scan?: () => Promise<Scan>; closer?: Closer; signIn?: { start(): Promise<string>; finish(address: unknown): Promise<void> }; signedIn?: () => boolean; trustProxy?: boolean; password?: string }
 
 const actions: Record<string, (c: Ctx, b: any) => unknown> = {
   "/api/fill": (c, b) => ({ warnings: recordFill(c, b).warnings }), "/api/close": recordClose, "/api/reopen": reopen,
@@ -26,7 +26,7 @@ export function snapshot(d: ServerDeps) {
   const prices = (p: any) => ({ ...p, target: targetPrice(cfg, p), stop: stopPrice(cfg, p), lockAt: lockPrice(cfg, p), floor: floorPrice(cfg, p), spot: st.lastSpot[p.symbol] ?? null });
   const today = st.trades.filter((t) => t.date === st.date), x = exposure(st);
   return {
-    now, date, clock: clock(minute), simulated: !!d.live.simulated, canClose: !!d.closer, mode: cfg.mode,
+    now, date, clock: clock(minute), simulated: !!d.live.simulated, canClose: !!d.closer, signedIn: d.signedIn?.() ?? true, mode: cfg.mode,
     market: !ses ? "closed today" : minute < ses.open ? "opens 9:30" : minute < ses.close ? "open" : "closed",
     outBy: ses ? clock(ses.close - cfg.exit.minutesBeforeClose) : null,
     // A frozen loop must be visible: nothing else would tell you the exits have stopped.
@@ -48,7 +48,9 @@ async function body(req: IncomingMessage): Promise<string> {
 
 export function dashboard(d: ServerDeps): Server {
   const page = readFileSync(new URL("./dashboard.html", import.meta.url), "utf8"), sessions = new Set<string>();
-  let lockedUntil = 0, misses = 0;
+  // Counted per visitor, so someone guessing can't lock you out.
+  const tries = new Map<string, { misses: number; until: number }>();
+  const visitor = (req: IncomingMessage) => (d.trustProxy && String(req.headers["x-forwarded-for"] ?? "").split(",").at(-1)!.trim()) || req.socket.remoteAddress || "";
   const send = (res: ServerResponse, code: number, type: string, text: string, extra: Record<string, string> = {}) => {
     res.writeHead(code, { "content-type": `${type}; charset=utf-8`, "cache-control": "no-store", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer",
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", ...extra });
@@ -59,6 +61,7 @@ export function dashboard(d: ServerDeps): Server {
   return createServer(async (req, res) => {
     try {
       const path = new URL(req.url ?? "/", "http://x").pathname, host = req.headers.host ?? "";
+      if (req.method === "GET" && path === "/healthz") { const age = d.now() - d.live.lastMonitor, ok = age < 120_000; return json(res, ok ? 200 : 503, { ok }); }
       // Without a password only this machine may ask. Checking the name stops other websites from reaching it through DNS tricks.
       if (!d.password && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) return json(res, 403, { error: "Open this at localhost, or set DASHBOARD_PASSWORD." });
       if (req.method === "POST") {
@@ -67,10 +70,12 @@ export function dashboard(d: ServerDeps): Server {
       }
       if (d.password) {
         if (req.method === "POST" && path === "/login") {
-          if (Date.now() < lockedUntil) return json(res, 429, { error: "Too many tries. Wait a minute." });
+          const who = visitor(req), t = tries.get(who) ?? { misses: 0, until: 0 };
+          if (tries.size > 10_000) tries.clear();
+          if (Date.now() < t.until) return json(res, 429, { error: "Too many tries. Wait a minute." });
           const given = String(JSON.parse(await body(req))?.password ?? "");
-          if (!same(given, d.password)) { if (++misses >= 5) { misses = 0; lockedUntil = Date.now() + 60_000; } return json(res, 401, { error: "Wrong password." }); }
-          misses = 0;
+          if (!same(given, d.password)) { if (++t.misses >= 5) { t.misses = 0; t.until = Date.now() + 60_000; } tries.set(who, t); return json(res, 401, { error: "Wrong password." }); }
+          tries.delete(who);
           const id = randomBytes(32).toString("hex"); sessions.add(id);
           const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
           return send(res, 200, "application/json", "{}", { "set-cookie": `zd=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${secure}` });
@@ -83,6 +88,14 @@ export function dashboard(d: ServerDeps): Server {
       if (req.method === "POST" && path === "/api/scan" && d.scan) {
         try { return json(res, 200, await d.scan()); }
         catch (e) { console.error("check now:", e); return json(res, 502, { error: `Couldn't check: ${e instanceof Error ? e.message : e}` }); }
+      }
+      if (req.method === "POST" && path.startsWith("/api/robinhood/") && d.signIn) {
+        if (!String(req.headers["content-type"]).startsWith("application/json")) return json(res, 415, { error: "Send JSON." });
+        const b = JSON.parse(await body(req));
+        try {
+          if (path === "/api/robinhood/start") return json(res, 200, { url: await d.signIn.start() });
+          if (path === "/api/robinhood/finish") { await d.signIn.finish(b?.address); return json(res, 200, { ok: true }); }
+        } catch (e) { return json(res, 502, { error: e instanceof Error ? e.message : "Sign-in failed." }); }
       }
       if (req.method === "POST" && path.startsWith("/api/order/") && d.closer) {
         if (!String(req.headers["content-type"]).startsWith("application/json")) return json(res, 415, { error: "Send JSON." });

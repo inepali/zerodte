@@ -1,36 +1,27 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { et } from "./calendar.ts";
+import { openDb } from "./db.ts";
 import { newDay } from "./engine.ts";
 import { record, type Record_ } from "./history.ts";
 import type { DayState, Journal, Notify } from "./types.ts";
 
-export const JOURNAL = "data/journal.jsonl";
-const STATE = "data/state.json";
-export const fileJournal: Journal = (event, data, now) => {
-  mkdirSync("data", { recursive: true });
-  appendFileSync(JOURNAL, JSON.stringify({ event, at: new Date(now).toISOString(), ...data }) + "\n");
-};
-/** Every journal row. A line cut short by a crash is skipped, not fatal. */
-export function readJournal(): any[] {
-  if (!existsSync(JOURNAL)) return [];
-  return readFileSync(JOURNAL, "utf8").split("\n").flatMap((l) => { try { return l ? [JSON.parse(l)] : []; } catch { return []; } });
-}
+let opened: ReturnType<typeof openDb> | null = null;
+export const db = () => (opened ??= openDb());
+export const journal: Journal = (event, data, now) => db().append(event, data, new Date(now).toISOString());
 let cache: { size: number; rec: Record_ } | null = null;
 export function history(): Record_ {
-  const size = existsSync(JOURNAL) ? statSync(JOURNAL).size : 0;
-  if (cache?.size !== size) cache = { size, rec: record(readJournal()) };
+  const size = db().size();
+  if (cache?.size !== size) cache = { size, rec: record(db().rows()) };
   return cache!.rec;
 }
 /** Same-day state survives restarts, so open ideas keep being managed. A trade with no result carries over until you record one. */
 export function loadState(date: string): DayState {
-  const fresh = newDay(date);
-  if (!existsSync(STATE)) return fresh;
-  const s = JSON.parse(readFileSync(STATE, "utf8")) as DayState;
+  const fresh = newDay(date), s = db().lastDay(date) as DayState | null;
+  if (!s) return fresh;
   return s.date === date ? { ...fresh, ...s } : { ...fresh, trades: (s.trades ?? []).filter((t) => t.status === "open") };
 }
-export function saveState(s: DayState) {
-  mkdirSync("data", { recursive: true });
-  writeFileSync(STATE + ".tmp", JSON.stringify(s, null, 1)); renameSync(STATE + ".tmp", STATE);
-}
+export const saveState = (s: DayState) => db().saveDay(s.date, s);
+/** Once a day, after the close. */
+export function nightly(now: number) { const { date, minute } = et(now); if (minute >= 17 * 60 && db().backup(date)) console.log(`Backed up the database (${date}).`); }
 export function ntfy(topic: string | undefined, click?: string): Notify {
   return async (title, message, priority = 3) => {
     console.log(`\n[${new Date().toISOString()}] ${title}\n${message}`);
