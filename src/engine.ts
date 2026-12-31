@@ -13,7 +13,7 @@ export const newDay = (date: string): DayState => ({ date, positions: [], lastBa
   trades: [], handoffs: [], skips: {}, lastRegime: {} });
 
 export const legText = (p: Pick<Proposal, "legs">) => p.legs.map((l) => `${l.side.toUpperCase()} ${l.strike} ${l.type}${Number.isFinite(l.delta) ? ` (${Math.abs(l.delta).toFixed(2)}Δ)` : ""}`).join("\n");
-const MIN = 60_000;
+const MIN = 60_000, share = (t: Trade, cost: number) => `${Math.round(kept(t, cost) * 100) || 0}%`;
 
 export interface Deps { cfg: Config; provider: Provider; brain: Brain; notify: Notify; journal: Journal; history?: () => object }
 type Result = { errors: string[] };
@@ -91,7 +91,7 @@ export async function manage(d: Deps, st: DayState, now: number): Promise<Result
         t.lockedAt = now;
         d.journal("lock", { id: t.id, cost }, now);
         say(st, now, "monitor", "you", `${t.symbol} ${t.strategy} reached ${Math.round(cfg.exit.takeProfitPct * 100)}% of its credit. Letting it run, with a floor at ${floorPrice(cfg, t).toFixed(2)}.`);
-        await d.notify(`PROFIT LOCK: ${t.symbol} ${t.strategy}`, `About ${usd(t.pnl)} now. Close at ${cost.toFixed(2)} to take it, or let it run.\nIf you wait, you'll get a close call when the price climbs back to ${floorPrice(cfg, t).toFixed(2)}, falls to ${targetPrice(cfg, t).toFixed(2)}, or it's time to be out. A fast move can still skip past the floor.`, 4);
+        await d.notify(`PROFIT LOCK: ${t.symbol} ${t.strategy}`, `About ${usd(t.pnl)} (${share(t, cost)}) now. Close at ${cost.toFixed(2)} to take it, or let it run.\nIf you wait, you'll get a close call when the price climbs back to ${floorPrice(cfg, t).toFixed(2)}, falls to ${targetPrice(cfg, t).toFixed(2)}, or it's time to be out. A fast move can still skip past the floor.`, 4);
       }
       if (sig && (!t.exit || sig.rank > t.exit.rank)) {
         t.exit = { ...sig, at: now, alertedAt: now };
@@ -131,7 +131,7 @@ export async function manage(d: Deps, st: DayState, now: number): Promise<Result
 
 async function exitAlert(d: Deps, t: Trade, cost: number, again: boolean, passed = false) {
   await d.notify(`${again ? "STILL OPEN" : "CLOSE NOW"}: ${t.symbol} ${t.strategy}, ${t.exit!.reason}`, [
-    `Buy back ${t.contracts} at about ${cost.toFixed(2)} (you opened at ${t.credit.toFixed(2)}). Result about ${usd(t.pnl!)} after fees.`,
+    `Buy back ${t.contracts} at about ${cost.toFixed(2)} (you opened at ${t.credit.toFixed(2)}). Result about ${usd(t.pnl!)} (${share(t, cost)} of the credit), after fees.`,
     passed ? "The price has moved back since the call, so check before you act." : "",
     "Cancel any resting close order first, then record your fill in the dashboard.",
   ].filter(Boolean).join("\n"), 5);

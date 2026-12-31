@@ -68,6 +68,8 @@ function el(tag, props = {}, ...kids) {
   e.append(...kids.flat().filter((x) => x !== null && x !== undefined && x !== false)); return e;
 }
 const usd = (x) => (x < 0 ? "-$" : "$") + Math.abs(Math.round(x)).toLocaleString("en-US"), px = (x) => x == null ? "–" : x.toFixed(2);
+// Share of the credit kept at this price, before fees: the same measure the 50%, 35% and 80% rules use.
+const pct = (t, price = t.debit ?? t.mark) => price == null ? "" : ` (${Math.round(((t.credit - price) / t.credit) * 100) || 0}%)`;
 const sign = (x) => (x > 0 ? "good" : x < 0 ? "bad" : ""), cap = (s) => s[0].toUpperCase() + s.slice(1);
 const at = (ms) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
 const fact = (label, value, cls = "") => el("div", {}, el("b", { className: "num " + cls }, value), el("span", {}, label));
@@ -154,7 +156,7 @@ function nowBar(s, open) {
 }
 function simpleTrade(t) {
   const past = isPast(t), call = tradeWord(t) === "CLOSE", box = past ? null : closeBox(t);
-  const money = el("div", { className: "big num " + sign(t.pnl) }, t.pnl == null ? "\u2013" : usd(t.pnl)), name = el("p", { className: "dim num" }, `${t.symbol} ${t.strategy}, ${t.contracts} at ${px(t.credit)}`);
+  const money = el("div", { className: "big num " + sign(t.pnl) }, t.pnl == null ? "\u2013" : usd(t.pnl) + pct(t)), name = el("p", { className: "dim num" }, `${t.symbol} ${t.strategy}, ${t.contracts} at ${px(t.credit)}`);
   const buttons = openForm === t.id + "c" ? closeForm(t) : box ?? el("div", { className: "row" }, past ? null : closeNow(t), btn("I closed it myself", show(t.id + "c")), call && !past ? btn("Hold", () => post("/api/hold", { id: t.id })) : null);
   if (past) return step("close", "RECORD", el("p", {}, `The market is closed. Check Robinhood${t.symbol === "SPX" ? "" : ", including for assigned shares"}, then enter how this ended.`), name, buttons);
   if (call) return step("close", "CLOSE", el("p", {}, cap(t.exit.reason) + "."), money, name, note(t), buttons);
@@ -175,7 +177,7 @@ function simpleView(s, open) {
 }
 function tradeCard(t) {
   const title = `${t.symbol} ${t.strategy}`;
-  if (t.status === "closed") return el("div", { className: "card" }, el("div", { className: "row" }, el("h3", {}, title), el("b", { className: "num right " + sign(t.pnl) }, usd(t.pnl))),
+  if (t.status === "closed") return el("div", { className: "card" }, el("div", { className: "row" }, el("h3", {}, title), el("b", { className: "num right " + sign(t.pnl) }, usd(t.pnl) + pct(t))),
     el("p", { className: "dim num" }, `Opened ${px(t.credit)}, closed ${px(t.debit)} at ${at(t.closedAt)}, ${t.contracts} contract(s), after estimated fees`), el("div", { className: "row" }, btn("Undo close", () => post("/api/reopen", { id: t.id }))));
   const key = t.id, past = isPast(t);
   return el("div", { className: "card" },
@@ -184,7 +186,7 @@ function tradeCard(t) {
     t.lockedAt && !t.exit && !past ? el("div", { className: "banner", style: "border:1px solid var(--accent);color:var(--accent)" }, "Profit locked, letting it run", el("p", {}, `Take it now at ${px(t.mark)}, or wait. You get a close call at ${px(t.floor)} going up or ${px(t.target)} going down.`)) : null,
     t.blindSince && !past ? el("div", { className: "banner warnb" }, "No live price", el("p", {}, "Exit calls are off until it returns. Watch this in Robinhood.")) : null,
     el("div", {}, el("div", { className: "head" }, tag(tradeWord(t)), el("h3", {}, title)), el("p", { className: "dim num" }, `${t.contracts} contract(s) at ${px(t.credit)}, ${at(t.enteredAt)}`)),
-    past ? null : el("div", { className: "facts" }, fact("if closed now", t.pnl == null ? "–" : usd(t.pnl), sign(t.pnl)), fact("price now", px(t.mark)), t.lockedAt ? fact("profit floor", px(t.floor)) : t.lockAt != null ? fact("locks at", px(t.lockAt)) : null, fact("take profit", px(t.target)), fact("stop", px(t.stop)), fact("out by, ET", S.outBy), fact(t.symbol + " now", px(t.spot))),
+    past ? null : el("div", { className: "facts" }, fact("if closed now", t.pnl == null ? "–" : usd(t.pnl), sign(t.pnl)), t.pnl == null ? null : fact("of credit kept", pct(t).slice(2, -1), sign(t.pnl)), fact("price now", px(t.mark)), t.lockedAt ? fact("profit floor", px(t.floor)) : t.lockAt != null ? fact("locks at", px(t.lockAt)) : null, fact("take profit", px(t.target)), fact("stop", px(t.stop)), fact("out by, ET", S.outBy), fact(t.symbol + " now", px(t.spot))),
     legs(t), note(t),
     openForm === key + "c" ? closeForm(t) : openForm === key + "e" ? fillForm(t, t) : (!past && closeBox(t)) || el("div", { className: "row" }, past ? null : closeNow(t), btn(S.canClose ? "I closed it myself" : "I closed it", show(key + "c"), !S.canClose || past), t.exit && !t.exit.held && !past ? btn("Hold, stop reminding", () => post("/api/hold", { id: t.id })) : null, btn("Fix my fill", show(key + "e"))));
 }
