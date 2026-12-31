@@ -33,7 +33,7 @@ Still by hand: spreads built or closed one leg at a time, and one that expires (
 
 ## Price history
 
-Robinhood keeps real 1-minute prices for expired options for only a few days (checked 2026-12-31: complete for the day before, nothing a week back). So after each close the bot saves the day's SPX, SPY and QQQ option prices, within 2% of the day's range, to `data/days`. It also fetches recent days it missed. `npm run save` does it now; `npm run past` shows how far back Robinhood goes. `saveDays: false` turns it off. The daily database backup doesn't include these files.
+Robinhood keeps real 1-minute prices for expired options for only about one trading day (checked 2026-12-31: complete for the day before, gone for the two before that). So after each close the bot saves the day's SPX, SPY and QQQ option prices, within 2% of the day's range, to `data/days`. If the bot was off then, it fetches the day when it next starts, so start it by the next trading day. `npm run save` does it now; `npm run past` shows how far back Robinhood goes. `saveDays: false` turns it off. The daily database backup doesn't include these files.
 
 They are prices, not bids and asks, so a backtest on them has to assume the cost of each fill.
 

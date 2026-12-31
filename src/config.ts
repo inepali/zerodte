@@ -43,7 +43,7 @@ export const config = {
   // SPX: $0.50 contract fee ($0.35 with Gold) + $0.50 to $0.59 exchange + $0.04 regulatory. SPY and QQQ: $0.04 regulatory only.
   fills: { slippage: 0.5, feePerLeg: { SPX: 1.1, SPY: 0.04, QQQ: 0.04 } as Record<string, number> },
   autoRecord: true, // reads your Robinhood orders every fillSeconds and records opens and closes of SPX, SPY and QQQ credit spreads
-  saveDays: true, // after the close, keeps the day's 1-minute option prices in data/days for backtests. Robinhood only has them for a few days
+  saveDays: true, // after the close, keeps the day's 1-minute option prices in data/days for backtests. Robinhood only has them for about a day
   closeButton: true, // Close now on the dashboard sends a real order to buy the spread back. Nothing can open a trade.
   ticket: { goodForMin: 10, minCreditPct: 0.9, maxPerDay: 6 }, // leave it after this long, or below this share of the quoted credit. maxPerDay counts skipped ones too
   alerts: { remindMin: 3, blindMin: 2, blindRemindMin: 10 }, // for trades you really hold

@@ -1,4 +1,4 @@
-// Keeps each day's 1-minute prices. Robinhood drops them for expired options within days, so they are saved while they exist. Only reads.
+// Keeps each day's 1-minute prices. Robinhood drops them about a day after options expire, so they are saved while they exist. Only reads.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";

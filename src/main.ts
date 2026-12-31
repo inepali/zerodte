@@ -81,11 +81,11 @@ if (config.autoRecord && config.mode === "manual" && broker?.placed) void (async
     await new Promise((r) => setTimeout(r, config.fillSeconds * 1000));
   }
 })();
-// Outside market hours only, so it never slows the watching.
+// Robinhood drops a day after about one more trading day, so a missed one is also fetched while the market is open, but never while you hold a trade.
 const read = (provider as { read?: Read }).read;
 if (config.saveDays && read) void (async () => {
   for (;;) {
-    try { const { date, minute } = et(Date.now()), ses = session(date); if (signedIn() && (!ses || minute < ses.open - 30 || minute >= ses.close + 20)) (await saveDays(read, Date.now())).forEach((l) => console.log(`prices ${l}`)); }
+    try { const { date, minute } = et(Date.now()), ses = session(date); if (signedIn() && (!ses || minute < ses.open || minute >= ses.close + 20 || !state.trades.some((t) => t.status === "open"))) (await saveDays(read, Date.now())).forEach((l) => console.log(`prices ${l}`)); }
     catch (e) { console.error(`saving prices: ${e instanceof Error ? e.message : e}. It will try again.`); }
     await new Promise((r) => setTimeout(r, 20 * 60_000));
   }
