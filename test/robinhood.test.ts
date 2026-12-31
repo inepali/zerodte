@@ -76,9 +76,9 @@ test("a full day through Robinhood's formats finds the same trades as the simula
   assert.ok(trades > 5);
 });
 test("only read tools can be called, whatever asks", async () => {
-  assert.ok(READ_TOOLS.every((t) => t.startsWith("get_")));
+  assert.ok(READ_TOOLS.every((t) => t.startsWith("get_") || t === "review_option_order"));
   const srv = fake(() => ({})), c = connect({ ...fast, fetch: srv.f, store: memory() });
-  for (const t of ["place_option_order", "cancel_option_order", "exercise_option", "review_option_order", "get_portfolio"]) await assert.rejects(c.call(t as any, {}), /not a read-only/);
+  for (const t of ["place_option_order", "cancel_option_order", "exercise_option", "get_portfolio"]) await assert.rejects(c.call(t as any, {}), /not a read-only/);
   assert.equal(srv.seen.length, 0);
 });
 test("legs you hold are priced even when the price has run far away", async () => {

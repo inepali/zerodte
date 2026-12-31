@@ -1,9 +1,11 @@
-// Live prices from Robinhood's Trading MCP. Only the tools listed here can be called, and none of them can place, change or cancel anything.
-import { et } from "./calendar.ts";
+// Live prices from Robinhood's Trading MCP. The bot reads with the tools listed here. The only orders it can send are closes, through src/broker.ts.
+import { assertCloseOnly, Refused, robinhoodBroker, type Broker, type Contract } from "./broker.ts";
+import { config } from "./config.ts";
 import { fileStore, MCP_URL, SignInNeeded, tokenSource, type Store } from "./robinhood-auth.ts";
 import type { Bar, OptQuote, OptType, Provider } from "./types.ts";
 
-export const READ_TOOLS = ["get_equity_historicals", "get_indexes", "get_index_quotes", "get_option_chains", "get_option_instruments", "get_option_quotes"] as const;
+export const READ_TOOLS = ["get_equity_historicals", "get_indexes", "get_index_quotes", "get_option_chains", "get_option_instruments", "get_option_quotes",
+  "get_accounts", "get_option_positions", "get_option_orders", "get_trade_approval_setting", "review_option_order" /* a dry run */] as const;
 type Tool = (typeof READ_TOOLS)[number];
 const PROTOCOL = "2025-06-18", PER_QUOTE_CALL = 20, MAX_PAGES = 30, BAND = 0.03;
 const M1 = 60_000, M5 = 300_000, DAY = 86_400_000;
@@ -20,7 +22,7 @@ export function parseRpc(type: string, text: string, id: number): any {
 class RateLimited extends Error {}
 export function toolData(tool: string, m: any): any {
   const said = String(m.error?.message ?? (m.result?.isError ? m.result.content?.[0]?.text ?? "unknown error" : "")).slice(0, 200);
-  if (said) { if (/RATE_?LIMIT|too many requests/i.test(said)) throw new RateLimited(`Robinhood is limiting requests (${tool})`); throw new Error(`Robinhood ${tool}: ${said}`); }
+  if (said) { if (/RATE_?LIMIT|too many requests/i.test(said)) throw new RateLimited(`Robinhood is limiting requests (${tool})`); if (/API error 5\d\d|time.?out|unavailable/i.test(said)) throw new Error(`Robinhood ${tool}: ${said}`); throw new Refused(`Robinhood ${tool}: ${said}`); }
   let p = m.result?.structuredContent;
   if (!p) { try { p = JSON.parse(m.result?.content?.[0]?.text ?? ""); } catch { /* handled below */ } }
   if (!p?.data) throw new Error(`Robinhood ${tool}: no data`);
@@ -51,9 +53,18 @@ export function connect(o: Options = {}) {
     expiresAt: tokens.expiresAt,
     async call(tool: Tool, args: object): Promise<any> {
       if (!READ_TOOLS.includes(tool)) throw new Error(`${tool} is not a read-only tool this bot may use`);
+      return run(tool, args, false);
+    },
+    /** Orders skip the queue. Only a closing order, or cancelling one, gets through. */
+    async order(tool: "place_option_order" | "cancel_option_order", args: object): Promise<any> {
+      if (tool === "place_option_order") assertCloseOnly(args); else if (tool !== "cancel_option_order") throw new Error(`${tool} is not an order this bot may send`);
+      return run(tool, args, true);
+    },
+  };
+  async function run(tool: string, args: object, urgent: boolean): Promise<any> {
       let token = await tokens.get(), renewed = false, reopened = false, waited = false;
       for (;;) {
-        const wait = Math.max(0, slot - Date.now()); slot = Math.max(Date.now(), slot) + gap;
+        const wait = urgent && !waited ? 0 : Math.max(0, slot - Date.now()); slot = Math.max(Date.now(), slot) + gap;
         if (wait) await sleep(wait);
         let res: Response, id = 0;
         try {
@@ -75,11 +86,10 @@ export function connect(o: Options = {}) {
           return toolData(tool, parseRpc(res.headers.get("content-type") ?? "", await res.text(), id));
         } catch (e) {
           if (!(e instanceof RateLimited) || waited) throw e;
-          waited = true; slot = Math.max(slot, Date.now() + 5000);
+          waited = true; slot = Math.max(slot, Date.now() + (urgent ? 1000 : 5000));
         }
       }
-    },
-  };
+  }
 }
 
 const rows = (tool: string, d: any, key: string): any[] => { if (!Array.isArray(d?.[key])) throw new Error(`Robinhood ${tool}: no ${key}`); return d[key]; };
@@ -109,8 +119,7 @@ export function parseQuotes(d: any): Map<string, { bid: number; ask: number; at:
   }));
 }
 
-interface Contract { id: string; root: string; type: OptType; strike: number }
-export function robinhood(o: Options = {}): Provider & { calls: () => number; expiresAt: () => number | null } {
+export function robinhood(o: Options = {}): Provider & { calls: () => number; expiresAt: () => number | null; broker: Broker } {
   const mcp = connect(o), log = o.log ?? console.error;
   let calls = 0;
   const call: typeof mcp.call = (t, a) => { calls++; return mcp.call(t, a); };
@@ -147,7 +156,7 @@ export function robinhood(o: Options = {}): Provider & { calls: () => number; ex
         for (let page = 0; ; page++) {
           if (page === MAX_PAGES) throw new Error(`Robinhood's ${symbol} contract list never ended`);
           const d = await call("get_option_instruments", { chain_id: ch.id, expiration_dates: date, type, state: "active", ...(cursor ? { cursor } : {}) });
-          for (const r of rows("get_option_instruments", d, "instruments")) if (r.expiration_date === date && r.type === type && r.tradability !== "untradable" && num(r.strike_price) > 0) out.push({ id: r.id, root: ch.symbol, type, strike: num(r.strike_price) });
+          for (const r of rows("get_option_instruments", d, "instruments")) if (r.expiration_date === date && r.type === type && r.tradability !== "untradable" && num(r.strike_price) > 0) out.push({ id: r.id, root: ch.symbol, type, strike: num(r.strike_price), ticks: ch.min_ticks_multileg });
           cursor = d.next || undefined;
           if (!cursor) break;
           if (seen.has(cursor)) throw new Error(`Robinhood's ${symbol} contract list repeats itself`);
@@ -158,20 +167,25 @@ export function robinhood(o: Options = {}): Provider & { calls: () => number; ex
     if (!out.length) throw new Error(`Robinhood lists no ${symbol} options expiring ${date}`);
     return out;
   }
+  function contractsFor(symbol: string, date: string): Promise<Contract[]> {
+    const key = `${symbol} ${date}`;
+    if (!contracts.has(key)) {
+      for (const k of contracts.keys()) if (!k.endsWith(date)) contracts.delete(k);
+      const p = listing(symbol, date); contracts.set(key, p); p.catch(() => contracts.delete(key));
+    }
+    return contracts.get(key)!;
+  }
+  const broker = robinhoodBroker({ read: (t, a) => call(t as Tool, a), order: mcp.order, contracts: contractsFor, now: Date.now,
+    quotes: async (list) => parseQuotes(await call("get_option_quotes", { instrument_ids: list })) }, Object.fromEntries(config.symbols.map((s) => [s.symbol, s.root])));
   return {
-    bars, calls: () => calls, expiresAt: mcp.expiresAt,
+    broker, bars, calls: () => calls, expiresAt: mcp.expiresAt,
     async ready() { await index("SPX"); },
     async vix() {
       try { return await index("VIX"); }
       catch (e) { if (e instanceof SignInNeeded) throw e; if (!vixWarned) { vixWarned = true; log(`VIX: ${e instanceof Error ? e.message : e}. The VIX limit is not being checked.`); } return null; }
     },
     async chain(symbol, date, now, strikes = []) {
-      const key = `${symbol} ${date}`;
-      if (!contracts.has(key)) {
-        for (const k of contracts.keys()) if (!k.endsWith(et(now).date)) contracts.delete(k);
-        const p = listing(symbol, date); contracts.set(key, p); p.catch(() => contracts.delete(key));
-      }
-      const list = await contracts.get(key)!;
+      const list = await contractsFor(symbol, date);
       const spot = symbol === "SPX" ? await index("SPX") : (await bars(symbol, now)).at(-1)?.c;
       if (!spot) throw new Error(`Robinhood has no price for ${symbol}`);
       // Strikes near the price are all the rules use. Legs you hold are always included, however far the price has run.

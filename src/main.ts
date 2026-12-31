@@ -1,4 +1,6 @@
+import { closer } from "./closer.ts";
 import { claudeBrain, noBrain } from "./brain.ts";
+import type { Broker } from "./broker.ts";
 import { et, session } from "./calendar.ts";
 import { config } from "./config.ts";
 import { manage, seek } from "./engine.ts";
@@ -26,7 +28,9 @@ let state = loadState(et(Date.now()).date);
 const live: Live = { lastMonitor: 0, lastSeek: 0, errors: [] };
 const errs: Record<string, string[]> = {};
 
-await listen({ cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal: fileJournal, history, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
+const broker = (provider as { broker?: Broker }).broker;
+const closing = config.closeButton && broker ? closer(broker, () => ({ cfg: config, st: state, now: Date.now(), journal: fileJournal }), () => saveState(state), notify) : undefined;
+await listen({ closer: closing, cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal: fileJournal, history, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
 console.log(`Dashboard: ${DASHBOARD_URL || `http://localhost:${Number(PORT) || 8787}`}`);
 
 /** Two loops, so waiting on Claude for a new idea never delays an exit call. */
@@ -57,3 +61,5 @@ loop("monitor", config.monitorSeconds, (now) => manage(deps, state, now), (now) 
   if (HEARTBEAT_URL && now - beat > 60_000) { beat = now; fetch(HEARTBEAT_URL, { signal: AbortSignal.timeout(8_000) }).catch((e) => console.error(`heartbeat: ${e}`)); }
 });
 loop("seek", config.loopSeconds, (now) => seek(deps, state, now), (now) => { live.lastSeek = now; });
+// A sent close is followed closely, on its own, until Robinhood says how it ended.
+if (closing) void (async () => { for (;;) { if (closing.busy()) await closing.follow(); await new Promise((r) => setTimeout(r, 2000)); } })();

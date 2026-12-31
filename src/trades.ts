@@ -6,6 +6,7 @@ import type { DayState, Journal, Leg, OptType, Trade } from "./types.ts";
 export class InputError extends Error {}
 const need = (ok: unknown, msg: string) => { if (!ok) throw new InputError(msg); };
 const find = (st: DayState, id: unknown): Trade => { const t = st.trades.find((x) => x.id === id); if (!t) throw new InputError("That trade isn't on file."); return t; };
+const idle = (t: Trade) => need(!t.closing || !["sending", "working", "unknown"].includes(t.closing.state), "A close order may still be working. Cancel it, or check Robinhood first.");
 export interface Ctx { cfg: Config; st: DayState; now: number; journal: Journal }
 
 /** Net profit in dollars. A trade that expires worthless has no closing fees. */
@@ -32,6 +33,7 @@ export function recordFill({ cfg, st, now, journal }: Ctx, b: any): { trade: Tra
   const idea = st.positions.find((p) => p.id === b?.id), old = st.trades.find((t) => t.id === b?.id), base = old ?? idea;
   if (!base) throw new InputError("That ticket isn't on file.");
   need(old?.status !== "closed", "That trade is already closed. Reopen it first.");
+  if (old) idle(old);
   const credit = Number(b.credit), contracts = Number(b.contracts);
   need(Number.isInteger(contracts) && contracts >= 1 && contracts <= 100, "Contracts must be a whole number from 1 to 100.");
   const strikes: unknown[] = Array.isArray(b.strikes) ? b.strikes : base.legs.map((l) => l.strike);
@@ -60,6 +62,7 @@ export function recordFill({ cfg, st, now, journal }: Ctx, b: any): { trade: Tra
 export function recordClose({ cfg, st, now, journal }: Ctx, b: any): Trade {
   const t = find(st, b?.id), debit = b.debit === "" || b.debit == null ? NaN : Number(b.debit);
   need(t.status === "open", "That trade is already closed.");
+  if (t.closing?.state !== "unknown") idle(t); // after an unanswered send, what you saw in Robinhood settles it
   need(Number.isFinite(debit) && debit >= 0 && debit <= t.width * 1.2, "Enter the price per share you paid to close, like 0.90. Use 0 if it expired worthless.");
   t.status = "closed"; t.closedAt = now; t.debit = debit; t.mark = debit; t.pnl = profit(cfg, t, debit, debit > 0);
   journal("trade_close", t, now);
@@ -69,7 +72,7 @@ export function recordClose({ cfg, st, now, journal }: Ctx, b: any): Trade {
 export function reopen({ st, now, journal }: Ctx, b: any): Trade {
   const t = find(st, b?.id);
   need(t.status === "closed", "That trade is still open.");
-  t.status = "open"; delete t.closedAt; delete t.debit; delete t.pnl; delete t.exit; delete t.mark; delete t.peak; delete t.lockedAt;
+  t.status = "open"; delete t.closedAt; delete t.debit; delete t.pnl; delete t.exit; delete t.mark; delete t.peak; delete t.lockedAt; delete t.closing;
   journal("trade_reopen", { id: t.id }, now);
   say(st, now, "desk", "monitor", `${t.symbol} ${t.strategy} was marked closed by mistake. Watch it again.`);
   return t;
@@ -78,6 +81,7 @@ export function reopen({ st, now, journal }: Ctx, b: any): Trade {
 export function removeTrade({ st, now, journal }: Ctx, b: any) {
   const t = find(st, b?.id);
   need(t.status === "open", "Reopen it first.");
+  idle(t);
   st.trades = st.trades.filter((x) => x !== t);
   const idea = st.positions.find((p) => p.id === t.id);
   if (idea?.ticket) idea.ticket.state = "expired";
