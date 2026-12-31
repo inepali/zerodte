@@ -1,6 +1,6 @@
 # zerodte
 
-A team of agents for 0DTE credit trades on SPX, SPY and QQQ. **You place and close every trade yourself.** The bot finds setups, writes the ticket, watches your real fill and tells you when to get out. It has no way to place an order. Not financial advice.
+A team of agents for 0DTE credit trades on SPX, SPY and QQQ. **You decide every trade.** The bot finds setups, writes the ticket, watches your real fill and tells you when to get out. You open trades in Robinhood. You can close them there, or with **Close now** on the dashboard. The bot never sends an order on its own. Not financial advice.
 
 ## The team
 
@@ -21,7 +21,19 @@ Every hand-off is kept and shown on the dashboard.
 1. A ticket reaches your phone: strikes, credit, the lowest credit worth taking, and how long it's good for (10 minutes).
 2. Place it in Robinhood as one multi-leg limit order. Then tap **I placed it** and enter your real credit. **A trade you don't record is not watched.**
 3. The monitor works out target and stop from your credit. At 50% of the credit it tells you the profit is locked: take it, or let it run. It calls the close if the profit slips back to 35%, reaches 80%, or the stop or time exit hits. It repeats every 3 minutes until you record the close or choose to hold; a more urgent reason alerts again.
-4. Close it in Robinhood, tap **I closed it**, enter what you paid.
+4. Tap **Close now**, check the price, tap **Send**. Or close it in Robinhood, tap **I closed it myself** and enter what you paid.
+
+The dashboard opens in a simple view with one word at a time: ENTER, WAIT or CLOSE. **Details** shows everything.
+
+## Close now
+
+- **It can only close.** Every order is checked right before sending: closing legs only, same-day limit, never an open. There is no button for opening a trade.
+- **The spread must be in your Agentic account.** Robinhood lets agents trade only there. If it's in another account, the button says so and sends nothing. The account needs options level 3 and margin (or limited margin) for spreads.
+- **Two taps.** The first checks your real position, any order already working, Robinhood's alerts and a fresh price. The second sends exactly that, and only within 20 seconds.
+- **It's a limit order** at the price that should fill right away. In a fast market it can miss; then cancel it and tap Close now again. You hold the trade until the screen says closed.
+- **If Robinhood doesn't answer,** it never sends a second order. It tells you to check Robinhood and keeps looking for the first one.
+- Trade approvals must be off for your agent in Robinhood, or the button refuses. `closeButton: false` in `src/config.ts` removes the button.
+- Anyone who can open the dashboard can press it. Keep the password on if other machines can reach it.
 
 If prices go missing for 2 minutes while you hold a trade, you're told to watch it yourself. Skipped tickets are still tracked on paper, so you can compare. Partial closes aren't supported.
 
@@ -39,7 +51,7 @@ Needs Node 22.18+ and no packages.
 
 Keys (in `.env`): `ANTHROPIC_API_KEY` (optional; without it only the rules run), `NTFY_TOPIC` (any long random name; subscribe to it in the ntfy app). `npm run try -- up 4` picks another day: up, down, range or reversal, and a number.
 
-**Prices come from Robinhood's Trading MCP.** You sign in on Robinhood's page, so the bot never sees your password. Robinhood has no read-only permission: the saved sign-in (`data/robinhood.json`, readable only by you) could place trades if someone took it, so guard it like a password. The bot's own code can call six price tools and nothing else (`READ_TOOLS` in `src/robinhood.ts`). The sign-in renews itself; if that stops working you get an alert, and `npm run login` fixes it without a restart.
+**Prices come from Robinhood's Trading MCP.** You sign in on Robinhood's page, so the bot never sees your password. Robinhood has no read-only permission: the saved sign-in (`data/robinhood.json`, readable only by you) could place trades if someone took it, so guard it like a password. The bot's own code can call the read-only tools in `src/robinhood.ts`, plus the closing order in `src/broker.ts`, and nothing else. The sign-in renews itself; if that stops working you get an alert, and `npm run login` fixes it without a restart.
 
 - Bot on another machine: run `npm run login` there, open the link in any browser, then paste back the address of the page that fails to load.
 - Don't copy `data/robinhood.json` to a second machine. Each renewal works once, so the two would sign each other out.

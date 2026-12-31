@@ -1,8 +1,9 @@
-// The dashboard. It reads the bot's state and records what you did by hand. It has no way to place an order.
+// The dashboard. It reads the bot's state, records what you did by hand, and can pass on one kind of order: closing a trade you hold.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { clock, et, events, session } from "./calendar.ts";
+import type { Closer } from "./closer.ts";
 import type { Config } from "./config.ts";
 import { floorPrice, lockPrice, stopPrice, targetPrice } from "./exits.ts";
 import type { Record_ } from "./history.ts";
@@ -13,7 +14,7 @@ import { hold, InputError, pass, recordClose, recordFill, removeTrade, reopen, t
 import type { DayState, Journal } from "./types.ts";
 
 export interface Live { lastMonitor: number; lastSeek: number; errors: string[]; simulated?: boolean }
-export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; scan?: () => Promise<Scan>; password?: string }
+export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; scan?: () => Promise<Scan>; closer?: Closer; password?: string }
 
 const actions: Record<string, (c: Ctx, b: any) => unknown> = {
   "/api/fill": (c, b) => ({ warnings: recordFill(c, b).warnings }), "/api/close": recordClose, "/api/reopen": reopen,
@@ -25,7 +26,7 @@ export function snapshot(d: ServerDeps) {
   const prices = (p: any) => ({ ...p, target: targetPrice(cfg, p), stop: stopPrice(cfg, p), lockAt: lockPrice(cfg, p), floor: floorPrice(cfg, p), spot: st.lastSpot[p.symbol] ?? null });
   const today = st.trades.filter((t) => t.date === st.date), x = exposure(st);
   return {
-    now, date, clock: clock(minute), simulated: !!d.live.simulated, mode: cfg.mode,
+    now, date, clock: clock(minute), simulated: !!d.live.simulated, canClose: !!d.closer, mode: cfg.mode,
     market: !ses ? "closed today" : minute < ses.open ? "opens 9:30" : minute < ses.close ? "open" : "closed",
     outBy: ses ? clock(ses.close - cfg.exit.minutesBeforeClose) : null,
     // A frozen loop must be visible: nothing else would tell you the exits have stopped.
@@ -82,6 +83,15 @@ export function dashboard(d: ServerDeps): Server {
       if (req.method === "POST" && path === "/api/scan" && d.scan) {
         try { return json(res, 200, await d.scan()); }
         catch (e) { console.error("check now:", e); return json(res, 502, { error: `Couldn't check: ${e instanceof Error ? e.message : e}` }); }
+      }
+      if (req.method === "POST" && path.startsWith("/api/order/") && d.closer) {
+        if (!String(req.headers["content-type"]).startsWith("application/json")) return json(res, 415, { error: "Send JSON." });
+        const b = JSON.parse(await body(req)), c = d.closer;
+        try {
+          if (path === "/api/order/preview") return json(res, 200, await c.preview(b?.id));
+          if (path === "/api/order/send") { await c.send(b?.id, b?.nonce); return json(res, 200, { ok: true }); }
+          if (path === "/api/order/cancel") { await c.cancel(b?.id); return json(res, 200, { ok: true }); }
+        } catch (e) { if (e instanceof InputError) throw e; console.error("order:", e); return json(res, 502, { error: `Robinhood didn't answer properly (${(e instanceof Error ? e.message : String(e)).slice(0, 150)}). Close it in Robinhood if it's urgent.` }); }
       }
       if (req.method === "POST" && actions[path]) {
         if (!String(req.headers["content-type"]).startsWith("application/json")) return json(res, 415, { error: "Send JSON." });

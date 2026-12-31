@@ -31,6 +31,8 @@ export interface Trade {
   exit?: { reason: string; rank: number; at: number; alertedAt: number; held?: boolean };
   blindSince?: number; blindAlertAt?: number; askedForResult?: boolean;
   closedAt?: number; debit?: number;
+  /** A close order sent from here. unknown: no answer, so it may or may not be in. */
+  closing?: { state: "sending" | "working" | "unknown" | "filled" | "ended"; price: number; at: number; ref: string; orderId?: string; cancelling?: boolean; filledAt?: number; note?: string };
 }
 export type Agent = "analyst" | "news" | "strategist" | "risk" | "desk" | "monitor" | "coach";
 export interface Handoff { at: number; from: Agent; to: Agent | "you"; text: string }
