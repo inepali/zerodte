@@ -31,7 +31,11 @@ The bot reads your Robinhood orders every 15 seconds and records them: opens, cl
 
 Still by hand: spreads built or closed one leg at a time, and one that expires (enter 0 if it was worthless). `autoRecord: false` turns this off.
 
-`npm run past` checks how far back Robinhood's same-day option prices go, which decides whether the rules can be backtested without buying data.
+## Price history
+
+Robinhood keeps real 1-minute prices for expired options for only a few days (checked 2026-12-31: complete for the day before, nothing a week back). So after each close the bot saves the day's SPX, SPY and QQQ option prices, within 2% of the day's range, to `data/days`. It also fetches recent days it missed. `npm run save` does it now; `npm run past` shows how far back Robinhood goes. `saveDays: false` turns it off. The daily database backup doesn't include these files.
+
+They are prices, not bids and asks, so a backtest on them has to assume the cost of each fill.
 
 ## Close now
 

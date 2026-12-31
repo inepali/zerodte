@@ -1,4 +1,5 @@
 // The dashboard. It reads the bot's state, records what you did by hand, and can pass on one kind of order: closing a trade you hold.
+import { savedDays } from "./days.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -26,7 +27,7 @@ export function snapshot(d: ServerDeps) {
   const prices = (p: any) => ({ ...p, target: targetPrice(cfg, p), stop: stopPrice(cfg, p), lockAt: lockPrice(cfg, p), floor: floorPrice(cfg, p), spot: st.lastSpot[p.symbol] ?? null });
   const today = st.trades.filter((t) => t.date === st.date), x = exposure(st);
   return {
-    now, date, clock: clock(minute), simulated: !!d.live.simulated, canClose: !!d.closer, autoRecord: !!d.autoRecord, signedIn: d.signedIn?.() ?? true, mode: cfg.mode,
+    now, date, clock: clock(minute), simulated: !!d.live.simulated, canClose: !!d.closer, autoRecord: !!d.autoRecord, savedDays: savedDays().length, signedIn: d.signedIn?.() ?? true, mode: cfg.mode,
     market: !ses ? "closed today" : minute < ses.open ? "opens 9:30" : minute < ses.close ? "open" : "closed",
     outBy: ses ? clock(ses.close - cfg.exit.minutesBeforeClose) : null,
     // A frozen loop must be visible: nothing else would tell you the exits have stopped.

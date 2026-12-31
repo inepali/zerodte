@@ -277,7 +277,7 @@ function draw() {
   if (d?.status === "ok") put("debrief", [el("h2", {}, "Coach's debrief"), el("div", { className: "stack" }, el("p", {}, d.summary), d.lessons.length ? el("ul", { className: "lessons" }, d.lessons.map((l) => el("li", {}, l))) : null,
     d.suggestions.map((x) => el("p", {}, el("b", {}, `Suggested: ${x.setting}. `), `${x.change}. ${x.why}`)), d.suggestions.length ? el("p", { className: "dim" }, "Nothing changes unless you edit src/config.ts.") : null)]);
   const r = s.record, n = Math.max(r.real[0]?.trades ?? 0, r.paper[0]?.trades ?? 0);
-  put("record", [r.real.length ? table("Yours", r.real) : null, r.paper.length ? table("On paper", r.paper) : null, r.styles.length ? table("Same ideas, other exits", r.styles) : null, r.entries.length > 1 ? table("Entry time", r.entries) : null, el("p", { className: "dim" }, !n ? "Nothing closed yet." : n < 50 ? `Only ${n} closed. Too few to judge anything.` : "After estimated fees.")].filter(Boolean));
+  put("record", [r.real.length ? table("Yours", r.real) : null, r.paper.length ? table("On paper", r.paper) : null, r.styles.length ? table("Same ideas, other exits", r.styles) : null, r.entries.length > 1 ? table("Entry time", r.entries) : null, el("p", { className: "dim" }, !n ? "Nothing closed yet." : n < 50 ? `Only ${n} closed. Too few to judge anything.` : "After estimated fees."), s.savedDays ? el("p", { className: "dim" }, `${s.savedDays} day(s) of option prices saved for a backtest. About 60 are needed.`) : null].filter(Boolean));
 }
 async function load() {
   try {

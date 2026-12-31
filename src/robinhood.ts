@@ -92,6 +92,7 @@ export function connect(o: Options = {}) {
   }
 }
 
+type mcpCall = ReturnType<typeof connect>["call"];
 const rows = (tool: string, d: any, key: string): any[] => { if (!Array.isArray(d?.[key])) throw new Error(`Robinhood ${tool}: no ${key}`); return d[key]; };
 const num = (x: unknown) => (x === null || x === undefined || x === "" ? NaN : Number(x));
 
@@ -119,7 +120,7 @@ export function parseQuotes(d: any): Map<string, { bid: number; ask: number; at:
   }));
 }
 
-export function robinhood(o: Options = {}): Provider & { calls: () => number; expiresAt: () => number | null; broker: Broker } {
+export function robinhood(o: Options = {}): Provider & { read: mcpCall; calls: () => number; expiresAt: () => number | null; broker: Broker } {
   const mcp = connect(o), log = o.log ?? console.error;
   let calls = 0;
   const call: typeof mcp.call = (t, a) => { calls++; return mcp.call(t, a); };
@@ -178,7 +179,7 @@ export function robinhood(o: Options = {}): Provider & { calls: () => number; ex
   const broker = robinhoodBroker({ read: (t, a) => call(t as Tool, a), order: mcp.order, contracts: contractsFor, now: Date.now,
     quotes: async (list) => parseQuotes(await call("get_option_quotes", { instrument_ids: list })) }, Object.fromEntries(config.symbols.map((s) => [s.symbol, s.root])));
   return {
-    broker, bars, calls: () => calls, expiresAt: mcp.expiresAt,
+    broker, bars, read: call, calls: () => calls, expiresAt: mcp.expiresAt,
     async ready() { await index("SPX"); },
     async vix() {
       try { return await index("VIX"); }

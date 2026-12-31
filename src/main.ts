@@ -4,6 +4,7 @@ import type { Broker } from "./broker.ts";
 import { et, session } from "./calendar.ts";
 import { config } from "./config.ts";
 import { manage, seek } from "./engine.ts";
+import { saveDays, type Read } from "./days.ts";
 import { apply, rounds } from "./fills.ts";
 import { db, history, journal, loadState, nightly, ntfy, saveState } from "./io.ts";
 import { listen, type Live } from "./server.ts";
@@ -78,6 +79,15 @@ if (config.autoRecord && config.mode === "manual" && broker?.placed) void (async
       bad = 0; errs.fills = [];
     } catch (e) { console.error(`fills: ${e instanceof Error ? e.message : e}`); if (++bad >= 4) errs.fills = ["Can't read your Robinhood orders, so record fills yourself for now"]; }
     await new Promise((r) => setTimeout(r, config.fillSeconds * 1000));
+  }
+})();
+// Outside market hours only, so it never slows the watching.
+const read = (provider as { read?: Read }).read;
+if (config.saveDays && read) void (async () => {
+  for (;;) {
+    try { const { date, minute } = et(Date.now()), ses = session(date); if (signedIn() && (!ses || minute < ses.open - 30 || minute >= ses.close + 20)) (await saveDays(read, Date.now())).forEach((l) => console.log(`prices ${l}`)); }
+    catch (e) { console.error(`saving prices: ${e instanceof Error ? e.message : e}. It will try again.`); }
+    await new Promise((r) => setTimeout(r, 20 * 60_000));
   }
 })();
 // A sent close is followed closely, on its own, until Robinhood says how it ended.
