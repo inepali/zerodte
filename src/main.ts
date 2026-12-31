@@ -6,7 +6,7 @@ import { config } from "./config.ts";
 import { manage, seek } from "./engine.ts";
 import { saveDays, type Read } from "./days.ts";
 import { apply, rounds } from "./fills.ts";
-import { db, history, journal, loadState, nightly, ntfy, saveState } from "./io.ts";
+import { closed, db, history, journal, loadState, nightly, ntfy, saveState } from "./io.ts";
 import { listen, type Live } from "./server.ts";
 import { scan, scanner } from "./scan.ts";
 import { fileStore, webSignIn } from "./robinhood-auth.ts";
@@ -32,7 +32,7 @@ const errs: Record<string, string[]> = {};
 
 const broker = (provider as { broker?: Broker }).broker;
 const closing = config.closeButton && broker ? closer(broker, () => ({ cfg: config, st: state, now: Date.now(), journal }), () => saveState(state), notify) : undefined;
-await listen({ closer: closing, autoRecord: config.autoRecord && !!broker?.placed, signedIn, signIn: provider.expiresAt ? webSignIn(fileStore()) : undefined, trustProxy: TRUST_PROXY === "1", cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal, history, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
+await listen({ closer: closing, autoRecord: config.autoRecord && !!broker?.placed, signedIn, signIn: provider.expiresAt ? webSignIn(fileStore()) : undefined, trustProxy: TRUST_PROXY === "1", cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal, history, closed, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
 console.log(`Dashboard: ${DASHBOARD_URL || `http://localhost:${Number(PORT) || 8787}`}`);
 
 /** Two loops, so waiting on Claude for a new idea never delays an exit call. */
@@ -81,11 +81,11 @@ if (config.autoRecord && config.mode === "manual" && broker?.placed) void (async
     await new Promise((r) => setTimeout(r, config.fillSeconds * 1000));
   }
 })();
-// Outside market hours only, so it never slows the watching.
+// Robinhood drops a day after about one more trading day, so a missed one is also fetched while the market is open, but never while you hold a trade.
 const read = (provider as { read?: Read }).read;
 if (config.saveDays && read) void (async () => {
   for (;;) {
-    try { const { date, minute } = et(Date.now()), ses = session(date); if (signedIn() && (!ses || minute < ses.open - 30 || minute >= ses.close + 20)) (await saveDays(read, Date.now())).forEach((l) => console.log(`prices ${l}`)); }
+    try { const { date, minute } = et(Date.now()), ses = session(date); if (signedIn() && (!ses || minute < ses.open || minute >= ses.close + 20 || !state.trades.some((t) => t.status === "open"))) (await saveDays(read, Date.now())).forEach((l) => console.log(`prices ${l}`)); }
     catch (e) { console.error(`saving prices: ${e instanceof Error ? e.message : e}. It will try again.`); }
     await new Promise((r) => setTimeout(r, 20 * 60_000));
   }

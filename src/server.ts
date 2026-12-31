@@ -8,14 +8,15 @@ import type { Closer } from "./closer.ts";
 import type { Config } from "./config.ts";
 import { floorPrice, lockPrice, stopPrice, targetPrice } from "./exits.ts";
 import type { Record_ } from "./history.ts";
+import { csv, logRows } from "./log.ts";
 import { exposure } from "./risk.ts";
 import type { Scan } from "./scan.ts";
 import { TEAM } from "./team.ts";
 import { hold, InputError, pass, recordClose, recordFill, removeTrade, reopen, type Ctx } from "./trades.ts";
-import type { DayState, Journal } from "./types.ts";
+import type { DayState, Journal, Trade } from "./types.ts";
 
 export interface Live { lastMonitor: number; lastSeek: number; errors: string[]; simulated?: boolean }
-export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; scan?: () => Promise<Scan>; closer?: Closer; autoRecord?: boolean; signIn?: { start(): Promise<string>; finish(address: unknown): Promise<void> }; signedIn?: () => boolean; trustProxy?: boolean; password?: string }
+export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; closed?: () => Trade[]; scan?: () => Promise<Scan>; closer?: Closer; autoRecord?: boolean; signIn?: { start(): Promise<string>; finish(address: unknown): Promise<void> }; signedIn?: () => boolean; trustProxy?: boolean; password?: string }
 
 const actions: Record<string, (c: Ctx, b: any) => unknown> = {
   "/api/fill": (c, b) => ({ warnings: recordFill(c, b).warnings }), "/api/close": recordClose, "/api/reopen": reopen,
@@ -48,7 +49,7 @@ async function body(req: IncomingMessage): Promise<string> {
 }
 
 export function dashboard(d: ServerDeps): Server {
-  const page = readFileSync(new URL("./dashboard.html", import.meta.url), "utf8"), sessions = new Set<string>();
+  const page = readFileSync(new URL("./dashboard.html", import.meta.url), "utf8"), logPage = readFileSync(new URL("./log.html", import.meta.url), "utf8"), sessions = new Set<string>();
   // Counted per visitor, so someone guessing can't lock you out.
   const tries = new Map<string, { misses: number; until: number }>();
   const visitor = (req: IncomingMessage) => (d.trustProxy && String(req.headers["x-forwarded-for"] ?? "").split(",").at(-1)!.trim()) || req.socket.remoteAddress || "";
@@ -82,9 +83,15 @@ export function dashboard(d: ServerDeps): Server {
           return send(res, 200, "application/json", "{}", { "set-cookie": `zd=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${secure}` });
         }
         const id = /(?:^|;\s*)zd=([0-9a-f]{64})/.exec(req.headers.cookie ?? "")?.[1];
+        if ((!id || !sessions.has(id)) && path === "/log") return send(res, 302, "text/plain", "", { location: "/" });
         if ((!id || !sessions.has(id)) && path !== "/") return json(res, 401, { error: "Sign in first." });
       }
       if (req.method === "GET" && path === "/") return send(res, 200, "text/html", page);
+      if (req.method === "GET" && path === "/log") return send(res, 200, "text/html", logPage);
+      if (req.method === "GET" && (path === "/api/log" || path === "/api/log.csv")) {
+        const rows = logRows(d.closed?.() ?? [], d.state().trades), today = et(d.now()).date;
+        return path === "/api/log" ? json(res, 200, { today, rows }) : send(res, 200, "text/csv", csv(rows), { "content-disposition": `attachment; filename="zerodte-trades-${today}.csv"` });
+      }
       if (req.method === "GET" && path === "/api/state") return json(res, 200, snapshot(d));
       if (req.method === "POST" && path === "/api/scan" && d.scan) {
         try { return json(res, 200, await d.scan()); }

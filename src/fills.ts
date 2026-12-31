@@ -64,7 +64,7 @@ export function apply(ctx: Ctx, list: Round[]): string[] {
       const debit = cents(Math.max(0, r.debit));
       if (t.status === "open") {
         if (waiting(t) && t.closing!.state !== "unknown") continue; // Close now is following this order itself
-        recordClose(ctx, { id: t.id, debit }); t.closedAt = r.closedAt;
+        recordClose(ctx, { id: t.id, debit }, r.closedAt);
         news.push(`${name} closed at ${debit.toFixed(2)}. Result about ${t.pnl! < 0 ? "-" : ""}$${Math.abs(t.pnl!).toFixed(0)}.`);
       } else if (Math.abs((t.debit ?? 0) - debit) > 0.0001) { t.debit = t.mark = debit; t.pnl = profit(cfg, t, debit, debit > 0); journal("trade_close", t, now); }
     } catch (e) { if (!(e instanceof InputError)) throw e; console.error(`${name} from Robinhood wasn't recorded: ${e.message}`); }
