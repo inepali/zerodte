@@ -19,13 +19,28 @@ export interface Deps { cfg: Config; provider: Provider; brain: Brain; notify: N
 type Result = { errors: string[] };
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-async function loadChain(d: Deps, st: DayState, s: SymbolCfg, date: string, now: number, minutesLeft: number, strikes: number[] = []): Promise<Chain> {
-  const quotes = (await d.provider.chain(s.symbol, date, now, strikes)).filter((q) => q.root === s.root);
+async function loadChain(d: Deps, st: DayState, s: SymbolCfg, date: string, now: number, minutesLeft: number, strikes: number[] = [], near?: number): Promise<Chain> {
+  const quotes = (await d.provider.chain(s.symbol, date, now, strikes, near)).filter((q) => q.root === s.root);
   if (!quotes.length) throw new Error("no same-day options returned");
   const chain = new Chain(quotes, minutesLeft), newest = chain.newestQuote();
   if (newest !== null && now - newest > d.cfg.data.maxQuoteAgeMin * MIN) throw new Error("option quotes are stale or delayed");
   st.lastSpot[s.symbol] = chain.spot;
   return chain;
+}
+
+/** For watching: a few strikes around the last price seen, so checking often stays light. Goes back to the full load if the price has moved out of them. */
+async function watchChain(d: Deps, st: DayState, s: SymbolCfg, date: string, now: number, minutesLeft: number, strikes: number[]): Promise<Chain> {
+  const near = st.lastSpot[s.symbol];
+  if (near) {
+    let chain: Chain | null = null;
+    try { chain = await loadChain(d, st, s, date, now, minutesLeft, strikes, near); }
+    catch (e) { if (!/too thin/.test(message(e))) throw e; }
+    if (chain) {
+      const { spot } = chain, paired = chain.strikes.filter((k) => chain!.get("call", k) && chain!.get("put", k) && Math.abs(k / near - 1) < 0.01);
+      if (paired.filter((k) => k < spot).length >= 2 && paired.filter((k) => k > spot).length >= 2) return chain;
+    }
+  }
+  return loadChain(d, st, s, date, now, minutesLeft, strikes);
 }
 
 const net = (d: Deps, p: Position, cost: number) => (p.credit - cost) * 100 * p.contracts - p.legs.length * 2 * d.cfg.fills.feePerLeg * p.contracts;
@@ -56,7 +71,7 @@ export async function manage(d: Deps, st: DayState, now: number): Promise<Result
     if (!idea && !held().length && !tests.length) continue;
     const strikes = [...held(), ...(idea ? [idea] : []), ...tests].flatMap((p) => p.legs.map((l) => l.strike));
     let chain: Chain;
-    try { chain = await loadChain(d, st, s, date, now, ses.close - minute, strikes); }
+    try { chain = await watchChain(d, st, s, date, now, ses.close - minute, strikes); }
     catch (e) {
       errors.push(`${s.symbol}: ${message(e)}`);
       for (const t of held()) await blind(d, st, t, message(e), now);

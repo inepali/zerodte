@@ -50,7 +50,8 @@ export interface DayState {
 export interface Provider {
   bars(symbol: string, now: number): Promise<Bar[]>;
   /** strikes: ones that must be included, because you hold them. */
-  chain(symbol: string, date: string, now: number, strikes?: number[]): Promise<OptQuote[]>;
+  /** near: a recent price. Only a few strikes around it, plus the ones named, are needed. A source may return more. */
+  chain(symbol: string, date: string, now: number, strikes?: number[], near?: number): Promise<OptQuote[]>;
   vix(now: number): Promise<number | null>;
   /** Fails if prices can't be read, so a lost sign-in shows up at the open and not mid-trade. */
   ready?(): Promise<void>;

@@ -7,7 +7,7 @@ import type { Bar, OptQuote, OptType, Provider } from "./types.ts";
 export const READ_TOOLS = ["get_equity_historicals", "get_indexes", "get_index_quotes", "get_option_chains", "get_option_instruments", "get_option_quotes",
   "get_accounts", "get_option_positions", "get_option_orders", "get_trade_approval_setting", "review_option_order" /* a dry run */] as const;
 type Tool = (typeof READ_TOOLS)[number];
-const PROTOCOL = "2025-06-18", PER_QUOTE_CALL = 20, MAX_PAGES = 30, BAND = 0.03;
+const PROTOCOL = "2025-06-18", PER_QUOTE_CALL = 20, MAX_PAGES = 30, BAND = 0.03, NEAR = 9 /* strikes, when only watching */;
 const M1 = 60_000, M5 = 300_000, DAY = 86_400_000;
 
 /** The answer with this id, from plain JSON or an event stream. */
@@ -184,12 +184,13 @@ export function robinhood(o: Options = {}): Provider & { calls: () => number; ex
       try { return await index("VIX"); }
       catch (e) { if (e instanceof SignInNeeded) throw e; if (!vixWarned) { vixWarned = true; log(`VIX: ${e instanceof Error ? e.message : e}. The VIX limit is not being checked.`); } return null; }
     },
-    async chain(symbol, date, now, strikes = []) {
+    async chain(symbol, date, now, strikes = [], near) {
       const list = await contractsFor(symbol, date);
-      const spot = symbol === "SPX" ? await index("SPX") : (await bars(symbol, now)).at(-1)?.c;
+      const spot = near ? near : symbol === "SPX" ? await index("SPX") : (await bars(symbol, now)).at(-1)?.c;
       if (!spot) throw new Error(`Robinhood has no price for ${symbol}`);
       // Strikes near the price are all the rules use. Legs you hold are always included, however far the price has run.
-      const want = list.filter((c) => Math.abs(c.strike / spot - 1) <= BAND || strikes.includes(c.strike)), chunks: Contract[][] = [];
+      const around = near ? new Set([...new Set(list.map((c) => c.strike))].sort((a, b) => Math.abs(a - near) - Math.abs(b - near)).slice(0, NEAR)) : null;
+      const want = list.filter((c) => (around ? around.has(c.strike) : Math.abs(c.strike / spot - 1) <= BAND) || strikes.includes(c.strike)), chunks: Contract[][] = [];
       for (let i = 0; i < want.length; i += PER_QUOTE_CALL) chunks.push(want.slice(i, i + PER_QUOTE_CALL));
       const quotes = (await Promise.all(chunks.map(async (c) => parseQuotes(await call("get_option_quotes", { instrument_ids: c.map((x) => x.id) }))))).flatMap((m) => [...m]);
       const by = new Map(quotes);

@@ -57,6 +57,6 @@ export const config = {
     ],
   },
   loopSeconds: 60,        // looking for new ideas
-  monitorSeconds: 15,     // watching what is open
+  monitorSeconds: 5,      // watching what is open. Uses no Claude; slows to 15 while Robinhood limits requests
 };
 export type Config = typeof config;

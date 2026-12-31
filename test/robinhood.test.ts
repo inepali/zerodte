@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { noBrain } from "../src/brain.ts";
 import { config, type Config } from "../src/config.ts";
-import { newDay, tick } from "../src/engine.ts";
+import { manage, newDay, tick } from "../src/engine.ts";
+import { Chain } from "../src/pricing.ts";
+import { packagePrice } from "../src/strategy.ts";
 import { connect, parseQuotes, parseRpc, READ_TOOLS, robinhood, to5, toolData } from "../src/robinhood.ts";
 import { fileStore, signIn, tokenSource, webSignIn, type Store, type Tokens } from "../src/robinhood-auth.ts";
 import { sim, SIM_DATE, SIM_OPEN, type Scenario } from "../src/sim.ts";
@@ -86,6 +88,20 @@ test("legs you hold are priced even when the price has run far away", async () =
   const asked = () => srv.seen.filter((x) => x.name === "get_option_quotes").flatMap((x) => x.args.instrument_ids);
   await rh.chain("SPX", SIM_DATE, now); assert.ok(!asked().includes("SPX|put|6500"));
   await rh.chain("SPX", SIM_DATE, now, [6500]); assert.ok(asked().includes("SPX|put|6500"));
+});
+test("watching asks for few quotes, and goes back to the full load when the price jumps away", async () => {
+  const now = SIM_OPEN + 60 * 60_000, srv = fake(market(sim("up", 4), () => now)), rh = robinhood({ ...fast, fetch: srv.f, store: memory() });
+  const asks = () => srv.seen.filter((x) => x.name === "get_option_quotes").length;
+  const full = new Chain(await rh.chain("SPX", SIM_DATE, now), 300), wide = asks();
+  const legs = [{ side: "sell", type: "put", strike: 6980 }, { side: "buy", type: "put", strike: 6970 }] as any;
+  const watch = async (last: number) => { const st: any = newDay(SIM_DATE); st.lastSpot.SPX = last;
+    st.trades = [{ id: "t", date: SIM_DATE, symbol: "SPX", strategy: "bull put spread", legs, credit: 3, width: 10, contracts: 1, status: "open" }];
+    const before = asks(), r = await manage({ cfg: config, provider: rh, brain: noBrain, journal: quiet, notify: async () => {} }, st, now); assert.deepEqual(r.errors, []);
+    return { calls: asks() - before, spot: st.lastSpot.SPX, mark: st.trades[0].mark }; };
+  const mark = packagePrice(full, legs, "close", config.fills.slippage);
+  const light = await watch(full.spot + 3), jumped = await watch(full.spot + 60);
+  assert.ok(light.calls <= 2 && wide >= 8, `${light.calls} against ${wide}`); assert.ok(jumped.calls > wide);
+  for (const x of [light, jumped]) { assert.equal(x.spot, full.spot); assert.equal(x.mark, mark); }
 });
 test("a refused token is renewed once, saved, and the session reopened; a second refusal asks you to sign in", async () => {
   const store = memory(), srv = fake(() => ({ ok: 1 }), { mcp: (_b, h) => (h.authorization === "Bearer a1" ? new Response("", { status: 401 }) : undefined) }), c = connect({ ...fast, fetch: srv.f, store });

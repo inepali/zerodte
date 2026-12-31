@@ -35,7 +35,8 @@ console.log(`Dashboard: ${DASHBOARD_URL || `http://localhost:${Number(PORT) || 8
 
 /** Two loops, so waiting on Claude for a new idea never delays an exit call. */
 async function loop(name: string, seconds: number, pass: (now: number) => Promise<{ errors: string[] }>, done: (now: number) => void) {
-  let failures = 0;
+  let failures = 0, limited = false;
+  const enough = Math.max(5, Math.ceil(75 / seconds)); // over a minute of failures, however often it runs
   for (;;) {
     const started = Date.now();
     try {
@@ -45,13 +46,14 @@ async function loop(name: string, seconds: number, pass: (now: number) => Promis
       const { errors } = await pass(started);
       saveState(state);
       errs[name] = errors; errors.forEach((e) => console.error(e));
+      limited = errors.some((e) => e.includes("limiting requests"));
       failures = errors.length ? failures + 1 : 0;
       done(Date.now());
     } catch (e) { console.error(e); errs[name] = [String(e)]; failures++; }
     live.errors = [...new Set(Object.values(errs).flat())];
     // Silence must never look like "no setups".
-    if (failures === 5) await notify("zerodte is having trouble", "Five passes in a row had errors. Manage any open trade yourself until this clears.", 5);
-    await new Promise((r) => setTimeout(r, Math.max(1000, seconds * 1000 - (Date.now() - started))));
+    if (failures === enough) await notify("zerodte is having trouble", "Every check for over a minute has had errors. Manage any open trade yourself until this clears.", 5);
+    await new Promise((r) => setTimeout(r, Math.max(1000, (limited ? Math.max(15, seconds) : seconds) * 1000 - (Date.now() - started))));
   }
 }
 let beat = 0;

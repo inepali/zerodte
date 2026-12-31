@@ -11,7 +11,7 @@ A team of agents for 0DTE credit trades on SPX, SPY and QQQ. **You decide every 
 | Strategist | At 9:40 ET, decides which setups are allowed today. Can only remove some | Claude |
 | Risk Officer | Checks limits, then a last look that can veto | Code, then Claude |
 | Trade Desk | Places and closes the trades in Robinhood | You |
-| Position Monitor | Watches your fills every 15 seconds and calls the exits | Code |
+| Position Monitor | Watches your fills every 5 seconds and calls the exits | Code |
 | Coach | After the close, debriefs the day and suggests changes. Never applies them | Claude |
 
 Every hand-off is kept and shown on the dashboard.
@@ -64,7 +64,7 @@ Keys (in `.env`): `ANTHROPIC_API_KEY` (optional; without it only the rules run),
 
 **On a server:** see [DEPLOY.md](DEPLOY.md) for a Hostinger VPS with Docker, HTTPS and backups. `npm run release` builds the zip. Records are in one SQLite file, `data/zerodte.db`; files from earlier versions are brought over the first time it starts.
 
-**Check now** on the dashboard (or `npm run now`) shows the current read, the setup it would consider and what blocks it. It never makes a ticket and doesn't use Claude. The bot itself looks for setups every 60 seconds, on each finished 5m bar, and checks open trades every 15; both are in `src/config.ts`.
+**Check now** on the dashboard (or `npm run now`) shows the current read, the setup it would consider and what blocks it. It never makes a ticket and doesn't use Claude. The bot itself looks for setups every 60 seconds, on each finished 5m bar, and checks open trades every 5; both are in `src/config.ts`.
 
 ## Win rate, early entry and late exit
 
@@ -119,6 +119,6 @@ Limits: ranges and stops see one price per minute; expiration uses the implied 1
 - Claude cannot pick strikes, size, or create a trade. It can only add caution or block. If a Claude call fails, new ideas are blocked.
 - SPX spot comes from put-call parity on live options, because index feeds can be 15 minutes late.
 - Deltas are computed here from live quotes; vendor Greeks update too slowly for 0DTE.
-- Stale bars or quotes block entries. Five failing passes in a row send an alert.
+- Stale bars or quotes block entries. Over a minute of failing checks sends an alert.
 - Paper fills assume half the distance from mid to the worst price, plus $1 per leg each way. Real fills, especially at stops, can be worse.
 - `src/calendar.ts` holds holidays, CPI, jobs and Fed dates through 2027. Other releases (PCE, PPI, earnings) are not in it.
