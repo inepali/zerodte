@@ -64,12 +64,13 @@ export function recordFill({ cfg, st, now, journal }: Ctx, b: any, link?: Link):
   return { trade, warnings };
 }
 
-export function recordClose({ cfg, st, now, journal }: Ctx, b: any): Trade {
+/** at: when it really closed, if that is known better than "now". */
+export function recordClose({ cfg, st, now, journal }: Ctx, b: any, at = now): Trade {
   const t = find(st, b?.id), debit = b.debit === "" || b.debit == null ? NaN : Number(b.debit);
   need(t.status === "open", "That trade is already closed.");
   if (t.closing?.state !== "unknown") idle(t); // after an unanswered send, what you saw in Robinhood settles it
   need(Number.isFinite(debit) && debit >= 0 && debit <= t.width * 1.2, "Enter the price per share you paid to close, like 0.90. Use 0 if it expired worthless.");
-  t.status = "closed"; t.closedAt = now; t.debit = debit; t.mark = debit; t.pnl = profit(cfg, t, debit, debit > 0);
+  t.status = "closed"; t.closedAt = at; t.debit = debit; t.mark = debit; t.pnl = profit(cfg, t, debit, debit > 0);
   journal("trade_close", t, now);
   say(st, now, "desk", "coach", `Closed ${t.symbol} ${t.strategy} at ${debit.toFixed(2)}: ${usd(t.pnl)} after estimated fees.`);
   return t;

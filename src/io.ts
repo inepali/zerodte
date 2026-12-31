@@ -1,18 +1,21 @@
 import { et } from "./calendar.ts";
 import { openDb } from "./db.ts";
 import { newDay } from "./engine.ts";
-import { record, type Record_ } from "./history.ts";
-import type { DayState, Journal, Notify } from "./types.ts";
+import { closedTrades, record, type Record_ } from "./history.ts";
+import type { DayState, Journal, Notify, Trade } from "./types.ts";
 
 let opened: ReturnType<typeof openDb> | null = null;
 export const db = () => (opened ??= openDb());
 export const journal: Journal = (event, data, now) => db().append(event, data, new Date(now).toISOString());
-let cache: { size: number; rec: Record_ } | null = null;
-export function history(): Record_ {
+let cache: { size: number; rec: Record_; closed: Trade[] } | null = null;
+function past() {
   const size = db().size();
-  if (cache?.size !== size) cache = { size, rec: record(db().rows()) };
-  return cache!.rec;
+  if (cache?.size !== size) { const rows = db().rows(); cache = { size, rec: record(rows), closed: closedTrades(rows) }; }
+  return cache!;
 }
+export const history = (): Record_ => past().rec;
+/** Every trade you closed, as last recorded. */
+export const closed = (): Trade[] => past().closed;
 /** Same-day state survives restarts, so open ideas keep being managed. A trade with no result carries over until you record one. */
 export function loadState(date: string): DayState {
   const fresh = newDay(date), s = db().lastDay(date) as DayState | null;

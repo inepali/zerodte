@@ -3,7 +3,7 @@ import { noBrain } from "./brain.ts";
 import { clock, et } from "./calendar.ts";
 import { config } from "./config.ts";
 import { newDay, tick } from "./engine.ts";
-import { record } from "./history.ts";
+import { closedTrades, record } from "./history.ts";
 import { scan, scanner } from "./scan.ts";
 import type { Broker } from "./broker.ts";
 import { closer } from "./closer.ts";
@@ -28,7 +28,7 @@ const pretend: Broker = {
 };
 const closing = closer(pretend, () => ({ cfg: config, st, now, journal }), () => {}, deps.notify);
 setInterval(() => void closing.follow(), 1000).unref();
-await listen({ closer: closing, cfg: config, state: () => st, save: () => {}, now: () => now, live, journal, history: () => record(rows), scan: scanner(() => scan(config, deps.provider, st, now), 1000) }, "127.0.0.1", port);
+await listen({ closer: closing, cfg: config, state: () => st, save: () => {}, now: () => now, live, journal, history: () => record(rows), closed: () => closedTrades(rows), scan: scanner(() => scan(config, deps.provider, st, now), 1000) }, "127.0.0.1", port);
 console.log(`SIMULATED PRICES. Open http://localhost:${port}. One second is one minute, slower while a ticket or an exit call waits for you.`);
 for (; now < SIM_OPEN + 420 * 60_000; now += 60_000) {
   live.errors = (await tick(deps, st, now)).errors; live.lastMonitor = now;

@@ -37,6 +37,10 @@ Robinhood keeps real 1-minute prices for expired options for only about one trad
 
 They are prices, not bids and asks, so a backtest on them has to assume the cost of each fill.
 
+## Trade log
+
+`/log` on the dashboard lists every trade you placed: date, times, strikes, entry, exit, fees, profit or loss in $ and %, and a running total. Download it all as a CSV for a spreadsheet. It reads the database, so it goes back to your first recorded trade.
+
 ## Close now
 
 - **It can only close.** Every order is checked right before sending: closing legs only, same-day limit, never an open. There is no button for opening a trade.

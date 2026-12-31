@@ -6,7 +6,7 @@ import { config } from "./config.ts";
 import { manage, seek } from "./engine.ts";
 import { saveDays, type Read } from "./days.ts";
 import { apply, rounds } from "./fills.ts";
-import { db, history, journal, loadState, nightly, ntfy, saveState } from "./io.ts";
+import { closed, db, history, journal, loadState, nightly, ntfy, saveState } from "./io.ts";
 import { listen, type Live } from "./server.ts";
 import { scan, scanner } from "./scan.ts";
 import { fileStore, webSignIn } from "./robinhood-auth.ts";
@@ -32,7 +32,7 @@ const errs: Record<string, string[]> = {};
 
 const broker = (provider as { broker?: Broker }).broker;
 const closing = config.closeButton && broker ? closer(broker, () => ({ cfg: config, st: state, now: Date.now(), journal }), () => saveState(state), notify) : undefined;
-await listen({ closer: closing, autoRecord: config.autoRecord && !!broker?.placed, signedIn, signIn: provider.expiresAt ? webSignIn(fileStore()) : undefined, trustProxy: TRUST_PROXY === "1", cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal, history, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
+await listen({ closer: closing, autoRecord: config.autoRecord && !!broker?.placed, signedIn, signIn: provider.expiresAt ? webSignIn(fileStore()) : undefined, trustProxy: TRUST_PROXY === "1", cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal, history, closed, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
 console.log(`Dashboard: ${DASHBOARD_URL || `http://localhost:${Number(PORT) || 8787}`}`);
 
 /** Two loops, so waiting on Claude for a new idea never delays an exit call. */

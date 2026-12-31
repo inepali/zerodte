@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trade log - zerodte</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f3,#121514);--card:light-dark(#fff,#1b1f1d);--ink:light-dark(#18201c,#e8ece9);--dim:light-dark(#5c6761,#9aa6a0);--line:light-dark(#dde2de,#2d3431);--accent:light-dark(#0b6b4f,#5cc9a0);--bad:light-dark(#b3261e,#ff8a80);--badbg:light-dark(#fdecea,#3b1a18)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}p{margin:0}h1{font-size:20px;margin:0}
+header,.bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.right{margin-left:auto}.dim{color:var(--dim);font-size:14px}.good{color:var(--accent)}.bad{color:var(--bad)}
+a.btn,select{font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;display:inline-flex;align-items:center}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}label{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:14px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:12px}.facts b{display:block;font-size:20px;font-weight:600}.facts span{color:var(--dim);font-size:13px}
+#problem{background:var(--badbg);color:var(--bad);border-radius:8px;padding:12px;font-weight:600}[hidden]{display:none!important}
+table{border-collapse:collapse;width:100%;font-size:14px}td b{font-weight:700}small{color:var(--dim);font-size:13px;display:block}
+@media(min-width:1000px){#wrap{padding:4px 16px}th{color:var(--dim);font-weight:500;padding:10px 8px;text-align:right}td{padding:10px 8px;border-top:1px solid var(--line);text-align:right;vertical-align:top;white-space:nowrap}th:nth-child(-n+3),td:nth-child(-n+3){text-align:left}th:first-child,td:first-child{padding-left:0}th:last-child,td:last-child{padding-right:0}td.why{white-space:normal}}
+@media(max-width:999.98px){#wrap{background:none;border:0;padding:0}table,tbody{display:grid;gap:12px}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}td{display:block;font-size:16px}td::before{content:attr(data-h);display:block;color:var(--dim);font-size:13px}
+td.what{grid-column:1/-1;order:-2;font-weight:600}td.what::before{content:none}td:first-child{grid-column:1/-1;order:-3;font-size:14px;color:var(--dim);margin-bottom:-10px}td:first-child::before{content:none}td.pl{order:-1;font-size:20px}td.pc{order:-1;font-size:20px}td.so{order:-1}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Trade log</h1><span id="count" class="dim"></span><a class="btn right" href="/">Dashboard</a></header>
+  <p id="problem" role="alert" hidden></p>
+  <div class="bar"><label>Show <select id="when"><option value="">All time</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="month">This month</option><option value="year">This year</option></select></label>
+    <label>Symbol <select id="sym"><option value="">All</option></select></label><a class="btn right" href="/api/log.csv" download>Download CSV</a></div>
+  <div class="box facts" id="sum"></div>
+  <div class="box" id="wrap"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table><p id="none" class="dim" hidden></p></div>
+  <p class="dim">Times are ET. Profit/loss $ is after estimated fees. Profit/loss % is the share of your credit you kept, before fees, the same number the dashboard shows. "On risk" is the dollars against the most the trade could lose. The CSV always has every trade.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+// Text is only ever set as text, never as HTML.
+function el(tag, props = {}, ...kids) { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) k in e ? (e[k] = v) : e.setAttribute(k, v); e.append(...kids.flat().filter((x) => x != null && x !== false)); return e; }
+const usd = (x) => (x < 0 ? "-$" : "$") + Math.abs(Math.round(x)).toLocaleString("en-US"), px = (x) => x == null ? "\u2013" : x.toFixed(2), pc = (x) => x == null ? "\u2013" : `${Math.round(x) || 0}%`, sign = (x) => x > 0 ? "good" : x < 0 ? "bad" : "", cap = (s) => s[0].toUpperCase() + s.slice(1);
+const time = (s) => { const [h, m] = s.slice(11).split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+const day = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const held = (m) => m == null ? null : m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`;
+const HEAD = ["Date", "Trade", "Contracts", "Entry", "Exit", "Fees", "Profit/loss $", "Profit/loss %", "On risk", "Total so far"];
+$("head").append(...HEAD.map((h) => el("th", { scope: "col" }, h)));
+let L = null;
+function draw() {
+  const when = $("when").value, sym = $("sym").value, back = (n) => new Date(Date.parse(`${L.today}T12:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
+  const rows = L.rows.filter((r) => (!sym || r.symbol === sym) && (!when || (when === "month" ? r.date.slice(0, 7) === L.today.slice(0, 7) : when === "year" ? r.date.slice(0, 4) === L.today.slice(0, 4) : r.date > back(Number(when)))));
+  const done = rows.filter((r) => r.status === "closed"), sum = (xs) => xs.reduce((a, r) => a + r.pnl, 0), won = done.filter((r) => r.pnl > 0), lost = done.filter((r) => r.pnl < 0), avg = (xs) => xs.length ? sum(xs) / xs.length : null;
+  $("count").textContent = `${done.length} closed${rows.length > done.length ? `, ${rows.length - done.length} open` : ""}`;
+  const fact = (label, value, cls = "") => el("div", {}, el("b", { className: cls }, value), el("span", {}, label)), money = (x) => x == null ? "\u2013" : usd(x);
+  $("sum").replaceChildren(fact("total", usd(sum(done)), sign(sum(done))), fact("won", done.length ? `${won.length} of ${done.length} (${Math.round(100 * won.length / done.length)}%)` : "\u2013"), fact("average win", money(avg(won)), won.length ? "good" : ""), fact("average loss", money(avg(lost)), lost.length ? "bad" : ""), fact("average trade", money(avg(done)), sign(avg(done))));
+  const run = new Map(); let total = 0; for (const r of [...done].reverse()) run.set(r.id, (total += r.pnl));
+  const td = (i, cls, ...kids) => el("td", { "data-h": HEAD[i], className: cls }, ...kids);
+  $("rows").replaceChildren(...rows.map((r) => { const open = r.status === "open"; return el("tr", {},
+    td(0, "", day(r.date)),
+    td(1, "what", `${r.symbol} ${r.strategy}`, el("small", {}, r.strikes), r.call ? el("small", {}, `Bot's close call: ${r.call}`) : null), td(2, "", String(r.contracts)),
+    td(3, "", px(r.entry), el("small", {}, time(r.opened))), td(4, "", open ? "Still open" : px(r.exit), open ? null : el("small", {}, r.expired ? "Expired" : [time(r.closed), held(r.heldMin)].join(", "))),
+    td(5, "", r.fees == null ? "\u2013" : `$${r.fees.toFixed(2)}`), td(6, "pl", el("b", { className: sign(r.pnl) }, r.pnl == null ? "\u2013" : usd(r.pnl))), td(7, "pc", el("b", { className: sign(r.pct) }, pc(r.pct))), td(8, "", pc(r.onRisk)), td(9, "so", open ? "\u2013" : usd(run.get(r.id)))); }));
+  $("none").hidden = rows.length > 0; $("none").textContent = L.rows.length ? "No trades match." : "No trades yet. Each one shows up here as soon as it's recorded."; document.querySelector("table").hidden = !rows.length;
+}
+async function load() {
+  try {
+    const r = await fetch("/api/log"); if (r.status === 401) { location.href = "/"; return; } if (!r.ok) throw 0;
+    L = await r.json(); const s = $("sym"), had = s.value; s.replaceChildren(el("option", { value: "" }, "All"), ...[...new Set(L.rows.map((x) => x.symbol))].sort().map((x) => el("option", { value: x }, x))); s.value = had; if (s.selectedIndex < 0) s.value = "";
+    $("problem").hidden = true; draw();
+  } catch { $("problem").textContent = "Can't reach the bot, so this may be out of date."; $("problem").hidden = false; }
+}
+$("when").onchange = $("sym").onchange = () => L && draw();
+load(); setInterval(() => { if (!document.activeElement?.matches("select")) load(); }, 15000);
+</script>
+</body>
+</html>
