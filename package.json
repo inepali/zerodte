@@ -13,6 +13,7 @@
     "demo": "node src/demo.ts",
     "save": "node --disable-warning=ExperimentalWarning src/save.ts",
     "past": "node src/past.ts",
+    "research": "node --env-file-if-exists=.env src/research.ts",
     "now": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/now.ts",
     "report": "node --disable-warning=ExperimentalWarning src/report.ts",
     "download": "node src/backtest/download.ts",

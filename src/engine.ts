@@ -254,19 +254,21 @@ async function planDay(d: Deps, st: DayState, now: number, evs: object[], errors
   const news = await d.brain.news(now);
   st.news = news;
   if (news.status === "ok") say(st, now, "news", "strategist", `${news.risk} risk, ${news.bias}. ${news.summary}`);
+  const research = d.brain.brief ? await d.brain.brief(now) : undefined, found = research?.status === "ok" ? research : null;
+  if (found) say(st, now, "researcher", "strategist", `${found.summary}${found.events.length ? ` Still to come: ${found.events.join("; ")}.` : ""} Watch: ${found.watch} (${found.sources.join(", ")})`);
   const open: Record<string, object> = {};
   for (const sym of new Set(d.cfg.symbols.map((s) => s.signal))) {
     const sum = opening(completed(await d.provider.bars(sym, now).catch(() => []), now), st.date);
     if (sum) open[sym] = sum;
   }
-  const plan = await d.brain.plan({ date: st.date, time: clock(et(now).minute), vix: st.vix, events: evs, news, opening: open, record: d.history?.() });
+  const plan = await d.brain.plan({ date: st.date, time: clock(et(now).minute), vix: st.vix, events: evs, news, research: found ?? undefined, opening: open, record: d.history?.() });
   if (plan.status === "failed") { st.planRetryAt = now + d.cfg.plan.retryMin * MIN; errors.push("Strategist: no morning plan yet, so no new ideas"); return false; }
   st.plan = plan;
-  d.journal("plan", plan, now);
+  d.journal("plan", { ...plan, ...(found ? { research: found } : {}) }, now);
   const a = plan.allowed, on = [a.creditSpreads && "credit spreads", a.condors && "condors", a.butterflies && "butterflies"].filter(Boolean);
-  const text = plan.status === "off" ? "AI is off, so every setup is allowed and only the rules decide." : `${plan.summary} Allowed today: ${on.join(", ") || "nothing"}. Watch: ${plan.watch}`;
+  const text = plan.status === "off" ? "Claude is off, so every setup is allowed and only the rules decide." : `${plan.summary} Allowed today: ${on.join(", ") || "nothing"}. Watch: ${plan.watch}`;
   say(st, now, "strategist", "risk", text);
-  if (plan.status === "ok") await d.notify("Today's plan", text, 3);
+  if (plan.status === "ok" || found) await d.notify("Today's plan", [text, found ? `Research: ${found.summary}` : ""].filter(Boolean).join("\n"), 3);
   return true;
 }
 function opening(bars: Bar[], date: string): object | null {

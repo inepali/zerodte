@@ -1,5 +1,6 @@
 import { closer } from "./closer.ts";
 import { claudeBrain, noBrain } from "./brain.ts";
+import { withPerplexity } from "./perplexity.ts";
 import type { Broker } from "./broker.ts";
 import { et, session } from "./calendar.ts";
 import { config } from "./config.ts";
@@ -13,9 +14,10 @@ import { fileStore, webSignIn } from "./robinhood-auth.ts";
 import { source } from "./source.ts";
 import type { Provider } from "./types.ts";
 
-const { ANTHROPIC_API_KEY, NTFY_TOPIC, HOST, PORT, DASHBOARD_PASSWORD, DASHBOARD_URL, HEARTBEAT_URL, TRUST_PROXY } = process.env;
+const { ANTHROPIC_API_KEY, PERPLEXITY_API_KEY, NTFY_TOPIC, HOST, PORT, DASHBOARD_PASSWORD, DASHBOARD_URL, HEARTBEAT_URL, TRUST_PROXY } = process.env;
 if (!NTFY_TOPIC) console.warn("NTFY_TOPIC is not set: alerts will only print here, so you could miss an exit.");
-if (!ANTHROPIC_API_KEY) console.warn("ANTHROPIC_API_KEY is not set: running rules only, no news check, plan or debrief.");
+if (!ANTHROPIC_API_KEY) console.warn(PERPLEXITY_API_KEY ? "ANTHROPIC_API_KEY is not set: Perplexity checks the news, but there is no plan, trade review or debrief." : "ANTHROPIC_API_KEY is not set: running rules only, no news check, plan or debrief.");
+const claude = ANTHROPIC_API_KEY ? claudeBrain(config, ANTHROPIC_API_KEY) : noBrain;
 
 const notify = ntfy(NTFY_TOPIC, DASHBOARD_URL || undefined);
 let warnedAt = 0, provider: Provider;
@@ -26,13 +28,13 @@ catch (e) { console.error(`${e instanceof Error ? e.message : e}\nOr run \`npm r
 const live: Live = { lastMonitor: 0, lastSeek: 0, errors: [] };
 const signedIn = () => !provider.expiresAt || ((provider.expiresAt() ?? 0) > Date.now() && !live.errors.some((e) => e.includes("npm run login")));
 if (!signedIn()) console.warn("Not signed in to Robinhood yet. Open the dashboard and use Connect Robinhood.");
-const deps = { cfg: config, provider, brain: ANTHROPIC_API_KEY ? claudeBrain(config, ANTHROPIC_API_KEY) : noBrain, notify, journal, history };
+const deps = { cfg: config, provider, brain: PERPLEXITY_API_KEY ? withPerplexity(claude, config, PERPLEXITY_API_KEY) : claude, notify, journal, history };
 let state = loadState(et(Date.now()).date);
 const errs: Record<string, string[]> = {};
 
 const broker = (provider as { broker?: Broker }).broker;
 const closing = config.closeButton && broker ? closer(broker, () => ({ cfg: config, st: state, now: Date.now(), journal }), () => saveState(state), notify) : undefined;
-await listen({ closer: closing, autoRecord: config.autoRecord && !!broker?.placed, signedIn, signIn: provider.expiresAt ? webSignIn(fileStore()) : undefined, trustProxy: TRUST_PROXY === "1", cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal, history, closed, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
+await listen({ perplexity: !!PERPLEXITY_API_KEY, closer: closing, autoRecord: config.autoRecord && !!broker?.placed, signedIn, signIn: provider.expiresAt ? webSignIn(fileStore()) : undefined, trustProxy: TRUST_PROXY === "1", cfg: config, state: () => state, save: () => saveState(state), now: Date.now, live, journal, history, closed, scan: scanner(() => scan(config, provider, state, Date.now())), password: DASHBOARD_PASSWORD || undefined }, HOST || undefined, Number(PORT) || undefined);
 console.log(`Dashboard: ${DASHBOARD_URL || `http://localhost:${Number(PORT) || 8787}`}`);
 
 /** Two loops, so waiting on Claude for a new idea never delays an exit call. */

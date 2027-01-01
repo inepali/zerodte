@@ -38,7 +38,7 @@ export interface Trade {
   /** A close order sent from here. unknown: no answer, so it may or may not be in. */
   closing?: { state: "sending" | "working" | "unknown" | "filled" | "ended"; price: number; at: number; ref: string; orderId?: string; cancelling?: boolean; filledAt?: number; note?: string };
 }
-export type Agent = "analyst" | "news" | "strategist" | "risk" | "desk" | "monitor" | "coach";
+export type Agent = "analyst" | "researcher" | "news" | "strategist" | "risk" | "desk" | "monitor" | "coach";
 export interface Handoff { at: number; from: Agent; to: Agent | "you"; text: string }
 export interface Allowed { creditSpreads: boolean; condors: boolean; butterflies: boolean }
 export interface Plan { status: "ok" | "off" | "failed"; allowed: Allowed; summary: string; watch: string }
@@ -64,10 +64,13 @@ export interface Provider {
   /** When the sign-in runs out, or null when there is none. Absent if the source needs none. */
   expiresAt?(): number | null;
 }
-export interface NewsView { status: "ok" | "off" | "failed"; risk: "low" | "elevated" | "high"; bias: "bullish" | "bearish" | "mixed"; summary: string }
+export interface NewsView { status: "ok" | "off" | "failed"; risk: "low" | "elevated" | "high"; bias: "bullish" | "bearish" | "mixed"; summary: string; sources?: string[] }
+/** The Researcher's morning read. It informs the plan and never blocks anything by itself. */
+export interface Brief { status: "ok" | "failed"; summary: string; events: string[]; watch: string; sources: string[] }
 export interface Review { status: "ok" | "off" | "failed"; verdict: "approve" | "caution" | "veto"; reason: string }
 export interface Brain {
   news(now: number): Promise<NewsView>;
+  brief?(now: number): Promise<Brief>;
   review(facts: object): Promise<Review>;
   plan(facts: object): Promise<Plan>;
   debrief(facts: object): Promise<Debrief>;

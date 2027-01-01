@@ -11,12 +11,12 @@ import type { Record_ } from "./history.ts";
 import { csv, logRows } from "./log.ts";
 import { exposure } from "./risk.ts";
 import type { Scan } from "./scan.ts";
-import { TEAM } from "./team.ts";
+import { team } from "./team.ts";
 import { deleteTrade, editTrade, hold, InputError, pass, recordClose, recordFill, removeTrade, reopen, restoreTrade, type Ctx } from "./trades.ts";
 import type { DayState, Journal, Trade } from "./types.ts";
 
 export interface Live { lastMonitor: number; lastSeek: number; errors: string[]; simulated?: boolean }
-export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; closed?: () => Trade[]; scan?: () => Promise<Scan>; closer?: Closer; autoRecord?: boolean; signIn?: { start(): Promise<string>; finish(address: unknown): Promise<void> }; signedIn?: () => boolean; trustProxy?: boolean; password?: string }
+export interface ServerDeps { cfg: Config; state: () => DayState; save: () => void; now: () => number; live: Live; journal: Journal; history: () => Record_; closed?: () => Trade[]; scan?: () => Promise<Scan>; closer?: Closer; autoRecord?: boolean; perplexity?: boolean; signIn?: { start(): Promise<string>; finish(address: unknown): Promise<void> }; signedIn?: () => boolean; trustProxy?: boolean; password?: string }
 
 const actions: Record<string, (c: Ctx, b: any) => unknown> = {
   "/api/fill": (c, b) => ({ warnings: recordFill(c, b).warnings }), "/api/close": recordClose, "/api/reopen": reopen,
@@ -36,7 +36,7 @@ export function snapshot(d: ServerDeps) {
     events: events(date).map((e) => `${e.name} ${clock(e.minute)}`), vix: st.vix ?? null, news: st.news ?? null, plan: st.plan ?? null, debrief: st.debrief ?? null,
     limits: { perTrade: cfg.risk.maxLossPerTrade, daily: cfg.risk.maxDailyLoss, trades: cfg.risk.maxTradesPerDay, used: Math.max(0, -x.realized) + x.atRisk, count: x.count },
     pnl: { closed: today.reduce((s, t) => s + (t.status === "closed" ? t.pnl! : 0), 0), open: today.reduce((s, t) => s + (t.status === "open" ? t.pnl ?? 0 : 0), 0) },
-    trades: st.trades.map(prices), ideas: st.positions.map(prices), team: TEAM, handoffs: st.handoffs,
+    trades: st.trades.map(prices), ideas: st.positions.map(prices), team: team(!!d.perplexity), handoffs: st.handoffs,
   };
 }
 

@@ -55,6 +55,8 @@ export const config = {
     newsModel: "claude-haiku-5-5",
     reviewModel: "claude-opus-5-6",
     newsEveryMin: 10,
+    // Used when PERPLEXITY_API_KEY is set. It searches only these sites.
+    perplexity: { model: "perplexity/sonar", maxSteps: 3, sites: ["reuters.com", "apnews.com", "cnbc.com", "bloomberg.com", "wsj.com", "marketwatch.com", "finance.yahoo.com", "investing.com", "barrons.com", "ft.com", "federalreserve.gov", "bls.gov", "bea.gov", "treasury.gov"] },
     feeds: [
       "https://feeds.content.dowjones.io/public/rss/mw_topstories",
       "https://www.federalreserve.gov/feeds/press_all.xml",

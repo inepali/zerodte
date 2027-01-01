@@ -9,6 +9,7 @@ services:
       DASHBOARD_URL: https://${DOMAIN:?Set DOMAIN, like trade.example.com}
       TRUST_PROXY: "1"
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      PERPLEXITY_API_KEY: ${PERPLEXITY_API_KEY:-}
       NTFY_TOPIC: ${NTFY_TOPIC:-}
       HEARTBEAT_URL: ${HEARTBEAT_URL:-}
     volumes:

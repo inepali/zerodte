@@ -7,7 +7,8 @@ A team of agents for 0DTE credit trades on SPX, SPY and QQQ. **You decide every 
 | Agent | Does | Runs on |
 |---|---|---|
 | Market Analyst | Reads trend, range and VWAP on 5m and 15m bars | Code |
-| News Scout | Rates headline risk | Claude |
+| Researcher | Before the plan, briefs the team on what is moving the market | Perplexity, if its key is set |
+| News Scout | Rates headline risk | Perplexity on the live web, else Claude on headline feeds |
 | Strategist | At 9:40 ET, decides which setups are allowed today. Can only remove some | Claude |
 | Risk Officer | Checks limits, then a last look that can veto | Code, then Claude |
 | Trade Desk | Places and closes the trades in Robinhood | You |
@@ -65,7 +66,7 @@ Needs Node 22.18+ and no packages.
     npm start         # leave running on an always-on machine
     npm run report    # your results and paper results so far
 
-Keys (in `.env`): `ANTHROPIC_API_KEY` (optional; without it only the rules run), `NTFY_TOPIC` (any long random name; subscribe to it in the ntfy app). `npm run try -- up 4` picks another day: up, down, range or reversal, and a number.
+Keys (in `.env`): `ANTHROPIC_API_KEY` (optional; without it only the rules run), `PERPLEXITY_API_KEY` (optional; live web research, `npm run research` tries it and shows the cost), `NTFY_TOPIC` (any long random name; subscribe to it in the ntfy app). `npm run try -- up 4` picks another day: up, down, range or reversal, and a number.
 
 **Prices come from Robinhood's Trading MCP.** You sign in on Robinhood's page, so the bot never sees your password. Robinhood has no read-only permission: the saved sign-in (`data/robinhood.json`, readable only by you) could place trades if someone took it, so guard it like a password. The bot's own code can call the read-only tools in `src/robinhood.ts`, plus the closing order in `src/broker.ts`, and nothing else. The sign-in renews itself; if that stops working you get an alert, and `npm run login` fixes it without a restart.
 
@@ -132,7 +133,7 @@ Limits: ranges and stops see one price per minute; expiration uses the implied 1
 - The stop's second half exists for butterflies: their credit is usually over half the width, so 2x credit could never be reached.
 - `mode: "paper"` in `src/config.ts` goes back to paper tracking with an alert each way.
 - Fees are an estimate, per leg each way: $1.10 for SPX, $0.04 for SPY and QQQ (`feePerLeg`). With Robinhood Gold, SPX is about $0.95.
-- Claude cannot pick strikes, size, or create a trade. It can only add caution or block. If a Claude call fails, new ideas are blocked.
+- Claude cannot pick strikes, size, or create a trade. It can only add caution or block. If a Claude call fails, new ideas are blocked. If Perplexity fails, Claude rates the headlines instead; with no Claude key, new ideas are blocked. Perplexity is sent only the time and a question, never your trades.
 - SPX spot comes from put-call parity on live options, because index feeds can be 15 minutes late.
 - Deltas are computed here from live quotes; vendor Greeks update too slowly for 0DTE.
 - Stale bars or quotes block entries. Over a minute of failing checks sends an alert.
