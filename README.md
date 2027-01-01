@@ -42,6 +42,10 @@ They are prices, not bids and asks, so a backtest on them has to assume the cost
 
 `/log` on the dashboard lists every trade you placed: date, times, strikes, entry, exit, fees, profit or loss in $ and %, and a running total. Download it all as a CSV for a spreadsheet. **Edit** changes a closed trade's prices, contracts, fees, times, strikes or note, and can delete it. An edited trade is no longer updated from Robinhood. Earlier versions stay in the database's `journal`. Paper results and the count of saved price days are at the bottom of the page. It reads the database, so it goes back to your first recorded trade.
 
+## Chart
+
+`/chart` on the dashboard draws any stock or ETF, and indexes such as SPX and VIX, from 1 minute to 1 week, with the VWAP and 9/21 EMA the rules use and the strikes of your open trades. Prices come from Robinhood, regular hours only. It is for looking: nothing on it changes the bot.
+
 ## Close now
 
 - **It can only close.** Every order is checked right before sending: closing legs only, same-day limit, never an open. There is no button for opening a trade.

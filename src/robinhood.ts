@@ -1,5 +1,6 @@
 // Live prices from Robinhood's Trading MCP. The bot reads with the tools listed here. The only orders it can send are closes, through src/broker.ts.
 import { assertCloseOnly, Refused, robinhoodBroker, type Broker, type Contract } from "./broker.ts";
+import { candles, type Frame } from "./candles.ts";
 import { config } from "./config.ts";
 import { fileStore, MCP_URL, SignInNeeded, tokenSource, type Store } from "./robinhood-auth.ts";
 import type { Bar, OptQuote, OptType, Provider } from "./types.ts";
@@ -178,7 +179,9 @@ export function robinhood(o: Options = {}): Provider & { read: mcpCall; calls: (
   }
   const broker = robinhoodBroker({ read: (t, a) => call(t as Tool, a), order: mcp.order, contracts: contractsFor, now: Date.now,
     quotes: async (list) => parseQuotes(await call("get_option_quotes", { instrument_ids: list })) }, Object.fromEntries(config.symbols.map((s) => [s.symbol, s.root])));
+  const chart = candles(call);
   return {
+    candles: (symbol, tf, now) => chart(symbol, tf as Frame, now),
     broker, bars, read: call, calls: () => calls, expiresAt: mcp.expiresAt,
     async ready() { await index("SPX"); },
     async vix() {

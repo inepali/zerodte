@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chart - zerodte</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f3,#121514);--card:light-dark(#fff,#1b1f1d);--ink:light-dark(#18201c,#e8ece9);--dim:light-dark(#5c6761,#9aa6a0);--line:light-dark(#dde2de,#2d3431);--accent:light-dark(#0b6b4f,#5cc9a0);--bad:light-dark(#b3261e,#ff8a80);--badbg:light-dark(#fdecea,#3b1a18);--vwap:light-dark(#8a5a00,#f0b429);--fast:light-dark(#1f5fbf,#7db3ff);--slow:light-dark(#7a3ea8,#c79bf0)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}p{margin:0}h1{font-size:20px;margin:0}
+header,.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.right{margin-left:auto}.dim{color:var(--dim);font-size:14px}.good{color:var(--accent)}.bad{color:var(--bad)}
+a.btn,button,input[type=text]{font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;justify-content:center}button{cursor:pointer}
+input[type=text]{width:108px;text-transform:uppercase;font-weight:500}form{display:flex;gap:8px}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;flex:1 1 300px;max-width:460px}.seg button{padding:8px 4px}
+#problem{background:var(--badbg);color:var(--bad);border-radius:8px;padding:12px;font-weight:600}[hidden]{display:none!important}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}#top{display:flex;flex-wrap:wrap;gap:0 12px;align-items:baseline;min-height:34px}#top b{font-size:22px}#read{min-height:21px}
+canvas{display:block;width:100%;height:min(62vh,560px);touch-action:pan-y;cursor:crosshair;margin-top:8px}.keys label{display:inline-flex;align-items:center;gap:6px;font-size:14px;min-height:36px;margin-right:8px;cursor:pointer}.keys i{width:16px;height:3px;border-radius:2px}input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}.keys{display:flex;flex-wrap:wrap;align-items:center;margin-top:8px}.zoom{display:flex;gap:8px;margin-left:auto}.sq{width:44px;padding:0}
+@media(max-width:600px){main{padding:12px}#quick{gap:6px}#quick button,#go button{padding:8px 9px;font-size:15px}#go{gap:6px;flex:1}#go input{width:0;flex:1;min-width:76px;padding:8px}header+#problem+.bar{gap:6px;flex-wrap:nowrap}#quick{flex-wrap:nowrap}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Chart</h1><span id="state" class="dim"></span><a class="btn right" href="/log">Log</a><a class="btn" href="/">Dashboard</a></header>
+  <p id="problem" role="alert" hidden></p>
+  <div class="bar"><div class="bar" id="quick"></div><form id="go"><input type="text" id="sym" aria-label="Symbol" placeholder="Symbol" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Go</button></form></div>
+  <div class="bar"><div class="seg" id="frames" role="group" aria-label="Timeframe"></div></div>
+  <div class="box"><div id="top"></div><p id="read" class="dim"></p><canvas id="c" role="img" aria-label="Price chart" tabindex="0"></canvas>
+    <div class="keys"><label><input type="checkbox" id="k-vwap"><i style="background:var(--vwap)"></i>VWAP</label><label><input type="checkbox" id="k-fast"><i style="background:var(--fast)"></i>EMA 9</label><label><input type="checkbox" id="k-slow"><i style="background:var(--slow)"></i>EMA 21</label><label><input type="checkbox" id="k-strikes">My strikes</label><span class="zoom"><button type="button" class="sq" id="out" aria-label="Zoom out">&minus;</button><button type="button" class="sq" id="in" aria-label="Zoom in">+</button><button type="button" id="latest">Latest</button></span></div></div>
+  <p class="dim">Regular hours, in New York time. Drag to move, pinch or scroll to zoom, tap for a bar's prices. Prices can lag by several seconds. The chart is for looking only: it doesn't change what the bot does.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id), c = $("c"), g = c.getContext("2d");
+function el(tag, props = {}, ...kids) { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) k in e ? (e[k] = v) : e.setAttribute(k, v); e.append(...kids); return e; }
+const FRAMES = ["1m", "5m", "15m", "30m", "1h", "1D", "1W"], QUICK = ["SPX", "SPY", "QQQ", "VIX"];
+// Private windows can refuse storage, so it is only ever a convenience.
+const keep = { get(k, d) { try { return localStorage.getItem("zd-" + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem("zd-" + k, v); } catch { /* fine */ } } };
+const q = new URLSearchParams(location.search), ok = (s) => /^[A-Z][A-Z0-9.]{0,7}$/.test(s);
+let sym = (q.get("s") ?? keep.get("sym", "SPX")).toUpperCase(), tf = q.get("tf") ?? keep.get("tf", "5m"), D = null, L = {}, n = 90, off = 0, at = null, turn = 0;
+if (!ok(sym)) sym = "SPX"; if (!FRAMES.includes(tf)) tf = "5m";
+for (const k of ["vwap", "fast", "slow", "strikes"]) { const b = $("k-" + k); b.checked = keep.get(k, "1") === "1"; b.onchange = () => { keep.set(k, b.checked ? "1" : "0"); draw(); }; }
+$("quick").append(...QUICK.map((s) => el("button", { type: "button", onclick: () => pick(s, tf) }, s))); $("frames").append(...FRAMES.map((f) => el("button", { type: "button", onclick: () => pick(sym, f) }, f)));
+const daily = () => tf === "1D" || tf === "1W", fmt = (o, utc) => new Intl.DateTimeFormat("en-US", { ...o, timeZone: utc ? "UTC" : "America/New_York" });
+const DATE = fmt({ month: "short", day: "numeric" }), TIME = fmt({ hour: "numeric", minute: "2-digit" }), DUTC = fmt({ month: "short", day: "numeric", year: "numeric" }, true), MON = fmt({ month: "short", year: "numeric" }, true), KEY = fmt({ year: "numeric", month: "2-digit", day: "2-digit" });
+const px = (x) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }), big = (x) => x >= 1e9 ? (x / 1e9).toFixed(1) + "B" : x >= 1e6 ? (x / 1e6).toFixed(1) + "M" : x >= 1e3 ? (x / 1e3).toFixed(0) + "K" : String(Math.round(x));
+
+function pick(s, f) { sym = s; tf = f; n = innerWidth < 700 ? 60 : 110; off = 0; at = null; D = null; history.replaceState(null, "", `?s=${encodeURIComponent(s)}&tf=${f}`); marks(); draw(); load(); }
+function marks() { for (const b of $("quick").children) b.ariaPressed = String(b.textContent === sym); for (const b of $("frames").children) b.ariaPressed = String(b.textContent === tf); document.title = `${sym} ${tf} - zerodte`; }
+$("go").onsubmit = (e) => { e.preventDefault(); const s = $("sym").value.trim().toUpperCase().replace(/^[$^]/, ""); if (!ok(s)) return oops("Type a symbol like SPX, SPY or AAPL."); $("sym").value = ""; $("sym").blur(); pick(s, tf); };
+const oops = (t) => { $("problem").textContent = t ?? ""; $("problem").hidden = !t; };
+
+let timer;
+async function load() {
+  clearTimeout(timer); const mine = ++turn; let wait = 15000;
+  try {
+    const r = await fetch(`/api/bars?s=${encodeURIComponent(sym)}&tf=${tf}`), j = await r.json(); if (mine !== turn) return;
+    if (r.status === 401) { location.href = "/"; return; }
+    if (!r.ok) { oops(j.error); wait = r.status === 400 ? 300000 : 30000; }
+    else { const grew = D && j.bars.length && off > 0 ? j.bars.filter((b) => b[0] > D.bars.at(-1)[0]).length : 0; D = j; off += grew; keep.set("sym", sym); keep.set("tf", tf); lines(); oops(null); wait = j.open ? (daily() ? 60000 : 10000) : 120000; }
+  } catch { if (mine === turn) oops("Can't reach the bot, so this chart may be out of date."); }
+  $("state").textContent = D ? (D.open ? "market open" : "market closed") : ""; draw(); timer = setTimeout(load, wait);
+}
+document.addEventListener("visibilitychange", () => { document.hidden ? clearTimeout(timer) : load(); });
+/** The same three lines the bot's rules use: VWAP restarts each day, the EMAs run on. */
+function lines() {
+  const ema = (k) => { let e = null; return D.bars.map((b) => (e = e === null ? b[4] : e + (b[4] - e) * (2 / (k + 1)))); };
+  let day = "", pv = 0, v = 0; const vol = D.bars.some((b) => b[5] > 0);
+  L = { fast: ema(9), slow: ema(21), vwap: daily() || !vol ? null : D.bars.map((b) => { const d = KEY.format(b[0]); if (d !== day) { day = d; pv = v = 0; } pv += ((b[2] + b[3] + b[4]) / 3) * b[5]; v += b[5]; return v ? pv / v : b[4]; }) };
+  $("k-vwap").disabled = !L.vwap; $("k-vwap").parentElement.title = L.vwap ? "" : "Needs volume and an intraday timeframe"; $("k-vwap").parentElement.style.opacity = L.vwap ? "" : ".5";
+}
+const step = (span, want) => { const raw = span / want, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p; return (m > 5 ? 10 : m > 2 ? 5 : m > 1 ? 2 : 1) * p; };
+let view = null;
+function draw() {
+  const W = c.clientWidth, H = c.clientHeight, dpr = devicePixelRatio || 1; if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); g.font = "12px system-ui, sans-serif"; g.textBaseline = "middle"; view = null;
+  // light-dark() isn't understood by canvas, so colors are read after the page has settled them.
+  const probe = draw.p ??= document.body.appendChild(el("i", { hidden: true })), col = (v) => { probe.style.color = `var(--${v})`; return getComputedStyle(probe).color; }, C = Object.fromEntries(["ink", "dim", "line", "card", "accent", "bad", "vwap", "fast", "slow"].map((k) => [k, col(k)]));
+  if (!D) { $("top").replaceChildren(el("b", {}, sym), el("span", { className: "dim" }, $("problem").hidden ? "Loading" : "")); $("read").textContent = ""; return; }
+  const all = D.bars, len = all.length; n = Math.max(10, Math.min(n, Math.max(10, len))); off = Math.max(0, Math.min(off, Math.max(0, len - n)));
+  const end = len - off, start = Math.max(0, end - n), bars = all.slice(start, end), right = 64, foot = 22, vol = bars.some((b) => b[5] > 0), vh = vol ? H * 0.14 : 0, ph = H - foot - vh - 8, w = (W - right) / n;
+  const on = (k) => L[k] && $("k-" + k).checked, strikes = $("k-strikes").checked ? D.levels : []; let lo = Math.min(...bars.map((b) => b[3])), hi = Math.max(...bars.map((b) => b[2])); const span0 = hi - lo || hi * 0.002;
+  for (const k of ["vwap", "fast", "slow"]) if (on(k)) for (const x of L[k].slice(start, end)) { if (x > lo - span0 / 2) lo = Math.min(lo, x); if (x < hi + span0 / 2) hi = Math.max(hi, x); }
+  // Strikes stretch the scale only when that doesn't flatten the candles.
+  for (const s of strikes) if (s.price > lo - span0 && s.price < hi + span0) { lo = Math.min(lo, s.price); hi = Math.max(hi, s.price); }
+  const pad = (hi - lo || hi * 0.002) * 0.06; lo -= pad; hi += pad; const y = (p) => 4 + ((hi - p) / (hi - lo)) * (ph - 4), x = (i) => (i - start + 0.5) * w + (n - (end - start)) * 0;
+  view = { start, end, w, W, right, lo, hi, ph };
+  g.lineWidth = 1; g.textAlign = "left"; const st = step(hi - lo, Math.max(3, ph / 64));
+  for (let p = Math.ceil(lo / st) * st; p < hi; p += st) { const Y = Math.round(y(p)) + 0.5; g.strokeStyle = C.line; g.beginPath(); g.moveTo(0, Y); g.lineTo(W - right, Y); g.stroke(); g.fillStyle = C.dim; g.fillText(px(p), W - right + 6, Y); }
+  // Time labels go where the day, hour or month changes, as long as they fit.
+  let free = -1; g.textAlign = "center"; const mins = (t) => { const [h, m] = new Date(t).toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" }).split(":").map(Number); return h * 60 + m; };
+  const mark = (i, t) => { const X = x(i), half = g.measureText(t).width / 2; if (X - half < free || X - half < 0 || X + half > W - right) return; g.strokeStyle = C.line; g.beginPath(); g.moveTo(Math.round(X) + 0.5, 0); g.lineTo(Math.round(X) + 0.5, H - foot); g.stroke(); g.fillStyle = C.dim; g.fillText(t, X, H - foot / 2); free = X + half + 14; };
+  if (daily()) { let m = ""; bars.forEach((b, i) => { const t = MON.format(b[0]); if (t !== m) { m = t; mark(start + i, t); } }); }
+  else { const gapMin = Math.max(30, [30, 60, 120, 240].find((z) => (z / ({ "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 })[tf]) * w > 70) ?? 1e6); let d = ""; bars.forEach((b, i) => { const k = KEY.format(b[0]); if (k !== d) { d = k; mark(start + i, i || tf === "1h" || tf === "30m" ? DATE.format(b[0]) : TIME.format(b[0])); } else if (mins(b[0]) % gapMin === 0) mark(start + i, TIME.format(b[0])); }); }
+  const top = Math.max(1, ...bars.map((b) => b[5])), body = Math.max(1, Math.min(w * 0.7, 14));
+  bars.forEach((b, i) => { const X = x(start + i), up = b[4] >= b[1], k = up ? C.accent : C.bad, a = y(Math.max(b[1], b[4])), z = y(Math.min(b[1], b[4])); g.strokeStyle = g.fillStyle = k; g.lineWidth = 1;
+    if (vol) { g.globalAlpha = 0.35; const h = (b[5] / top) * vh; g.fillRect(X - body / 2, H - foot - h, body, h); g.globalAlpha = 1; }
+    g.beginPath(); g.moveTo(X, y(b[2])); g.lineTo(X, a); g.moveTo(X, z); g.lineTo(X, y(b[3])); g.stroke();
+    // Up bars are hollow, down bars filled, so they differ without color.
+    if (up && body > 3) { g.fillStyle = C.card; g.fillRect(X - body / 2, a, body, Math.max(1, z - a)); g.strokeRect(X - body / 2 + 0.5, a + 0.5, body - 1, Math.max(0.5, z - a - 1)); } else g.fillRect(X - body / 2, a, body, Math.max(1, z - a)); });
+  g.save(); g.beginPath(); g.rect(0, 0, W - right, ph + 4); g.clip();
+  for (const k of ["vwap", "fast", "slow"]) if (on(k)) { g.strokeStyle = C[k]; g.lineWidth = 1.6; g.beginPath(); let d = ""; for (let i = start; i < end; i++) { const nd = k === "vwap" ? KEY.format(all[i][0]) : "x"; nd !== d ? g.moveTo(x(i), y(L[k][i])) : g.lineTo(x(i), y(L[k][i])); d = nd; } g.stroke(); }
+  g.restore(); g.textAlign = "left";
+  const tag = (p, t, fill, ink) => { const Y = Math.max(9, Math.min(ph - 5, y(p))); g.fillStyle = fill; g.fillRect(W - right, Y - 9, right, 18); g.fillStyle = ink; g.fillText(t, W - right + 6, Y); };
+  for (const s of strikes) if (s.price > lo && s.price < hi) { const Y = Math.round(y(s.price)) + 0.5; g.strokeStyle = s.sold ? C.bad : C.dim; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(0, Y); g.lineTo(W - right, Y); g.stroke(); g.setLineDash([]); g.fillStyle = s.sold ? C.bad : C.dim; g.fillText(s.label, 4, Y - 8); }
+  const last = all.at(-1); if (last[4] > lo && last[4] < hi) { g.strokeStyle = C.dim; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(0, y(last[4])); g.lineTo(W - right, y(last[4])); g.stroke(); g.setLineDash([]); } tag(last[4], px(last[4]), C.ink, C.card);
+  const i = at !== null && at.i >= start && at.i < end ? at.i : null, b = all[i ?? len - 1];
+  if (i !== null) { g.strokeStyle = C.dim; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(x(i)) + 0.5, 0); g.lineTo(Math.round(x(i)) + 0.5, H - foot); if (at.y < ph) { g.moveTo(0, at.y); g.lineTo(W - right, at.y); } g.stroke(); if (at.y < ph) tag(hi - ((at.y - 4) / (ph - 4)) * (hi - lo), px(hi - ((at.y - 4) / (ph - 4)) * (hi - lo)), C.dim, C.card); }
+  const day = (t) => daily() ? "" : KEY.format(t), ref = daily() ? all[len - 2]?.[4] : all.findLast((z) => day(z[0]) !== day(last[0]))?.[4], ch = ref ? last[4] - ref : null;
+  $("top").replaceChildren(el("b", {}, sym), el("b", {}, px(last[4])), ...(ch === null ? [] : [el("span", { className: ch >= 0 ? "good" : "bad" }, `${ch >= 0 ? "+" : "-"}${px(Math.abs(ch))} (${ch >= 0 ? "+" : "-"}${Math.abs((ch / ref) * 100).toFixed(2)}%) ${tf === "1W" ? "this week" : D.open ? "today" : "last session"}`)]));
+  const when = daily() ? DUTC.format(b[0]) : `${DATE.format(b[0])}, ${TIME.format(b[0])}`; $("read").textContent = `${when}  O ${px(b[1])}  H ${px(b[2])}  L ${px(b[3])}  C ${px(b[4])}${b[5] ? `  Vol ${big(b[5])}` : ""}`;
+  c.ariaLabel = `${sym} ${tf} chart, ${bars.length} bars. Last price ${px(last[4])}. In view: low ${px(Math.min(...bars.map((z) => z[3])))}, high ${px(Math.max(...bars.map((z) => z[2])))}.`;
+}
+// Zooming keeps the bar under the finger or pointer where it is.
+function zoom(f, X = c.clientWidth) { if (!D || !view) return; const share = Math.min(1, Math.max(0, X / (view.W - view.right))), old = n; n = Math.round(Math.max(10, Math.min(D.bars.length, n * f))); off = Math.round(off + (old - n) * (1 - share)); draw(); }
+$("in").onclick = () => zoom(0.7); $("out").onclick = () => zoom(1.4); $("latest").onclick = () => { off = 0; at = null; draw(); };
+const P = new Map(); let drag = null, pinch = null;
+const spot = (e) => { const r = c.getBoundingClientRect(); return { X: e.clientX - r.left, Y: e.clientY - r.top }; }, hover = (e) => { if (!view) return; const { X, Y } = spot(e), i = view.start + Math.floor(X / view.w); at = i >= view.start && i < view.end && X < view.W - view.right ? { i, y: Y } : null; draw(); };
+c.onpointerdown = (e) => { P.set(e.pointerId, spot(e)); try { c.setPointerCapture(e.pointerId); } catch { /* already gone */ } if (P.size === 2) { const [a, b] = [...P.values()]; pinch = { d: Math.hypot(a.X - b.X, a.Y - b.Y) || 1, n }; drag = null; } else drag = { X: spot(e).X, off, moved: false }; };
+c.onpointermove = (e) => {
+  if (P.has(e.pointerId)) P.set(e.pointerId, spot(e));
+  if (P.size === 2 && pinch) { const [a, b] = [...P.values()], want = pinch.n * (pinch.d / (Math.hypot(a.X - b.X, a.Y - b.Y) || 1)); zoom(want / n, (a.X + b.X) / 2); return; }
+  if (drag && view) { const dx = spot(e).X - drag.X; if (Math.abs(dx) > 5) drag.moved = true; if (drag.moved) { off = Math.round(drag.off + dx / view.w); at = null; draw(); } return; }
+  if (e.pointerType === "mouse") hover(e);
+};
+c.onpointerup = c.onpointercancel = (e) => { if (e.type === "pointerup" && drag && !drag.moved) hover(e); P.delete(e.pointerId); drag = null; if (P.size < 2) pinch = null; };
+c.onpointerleave = (e) => { if (e.pointerType === "mouse" && !drag) { at = null; draw(); } };
+c.addEventListener("wheel", (e) => { e.preventDefault(); Math.abs(e.deltaX) > Math.abs(e.deltaY) && view ? ((off = Math.round(off - e.deltaX / view.w)), draw()) : zoom(e.deltaY > 0 ? 1.12 : 0.89, spot(e).X); }, { passive: false });
+c.onkeydown = (e) => { if (!D || !view) return; const last = D.bars.length - 1, go = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (go) { e.preventDefault(); const i = Math.max(0, Math.min(last, (at?.i ?? last + (go < 0 ? 1 : 0)) + go)); at = { i, y: 1e9 }; if (i < view.start) off++; if (i >= view.end) off--; draw(); } else if (e.key === "+" || e.key === "=") zoom(0.7); else if (e.key === "-") zoom(1.4); };
+new ResizeObserver(draw).observe(c); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+n = innerWidth < 700 ? 60 : 110; marks(); load();
+</script>
+</body>
+</html>
